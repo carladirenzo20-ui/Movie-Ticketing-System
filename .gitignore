@@ -10,7 +10,7 @@ __pycache__/
 .Python
 build/
 develop-eggs/
-dist/
+# The browser-only app is served directly from dist/.
 downloads/
 eggs/
 .eggs/
