@@ -16,14 +16,16 @@ CREATE TABLE Users (
 -- 2) Client (ISA from Users)
 CREATE TABLE Client (
     user_id INT PRIMARY KEY,
-    account_role ENUM('client', 'admin') GENERATED ALWAYS AS ('client') STORED,
+    account_role ENUM('client', 'admin') NOT NULL DEFAULT 'client',
+    CHECK (account_role = 'client'),
     FOREIGN KEY (user_id, account_role) REFERENCES Users(user_id, account_role)
 ) ENGINE=InnoDB;
 
 -- 3) Administrator (ISA from Users)
 CREATE TABLE Administrator (
     user_id INT PRIMARY KEY,
-    account_role ENUM('client', 'admin') GENERATED ALWAYS AS ('admin') STORED,
+    account_role ENUM('client', 'admin') NOT NULL DEFAULT 'admin',
+    CHECK (account_role = 'admin'),
     FOREIGN KEY (user_id, account_role) REFERENCES Users(user_id, account_role)
 ) ENGINE=InnoDB;
 
@@ -88,9 +90,7 @@ CREATE TABLE Schedule (
     screening_time TIME NOT NULL,
     movie_language VARCHAR(100) NOT NULL,
     movie_id INT NOT NULL,
-
     PRIMARY KEY (room_id, screening_date, screening_time),
-
     FOREIGN KEY (room_id) REFERENCES Theaters(room_id) ON DELETE RESTRICT,
     FOREIGN KEY (movie_id, movie_language) REFERENCES Movie_Languages(movie_id, available_language) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
@@ -105,12 +105,10 @@ CREATE TABLE Ticket_Purchase (
     screening_date DATE NOT NULL,
     screening_time TIME NOT NULL,
     p_method_id INT NULL,
-
     FOREIGN KEY (client_id) REFERENCES Client(user_id) ON DELETE RESTRICT,
     FOREIGN KEY (room_id, screening_date, screening_time) REFERENCES Schedule(room_id, screening_date, screening_time) ON DELETE RESTRICT,
     FOREIGN KEY (p_method_id, client_id)
         REFERENCES Payment_Method(p_method_id, client_id) ON DELETE RESTRICT,
-
     CHECK (ticket_sold > 0),
     CHECK (tot_amount >= 0)
 ) ENGINE=InnoDB;

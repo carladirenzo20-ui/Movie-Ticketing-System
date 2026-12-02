@@ -5,6 +5,7 @@ class Admin:
     def __init__(self, id, connector):
         self.id = id
         self.connector = connector
+
     def add_mov_screen(self):
         cursor = None
         try:
@@ -18,8 +19,15 @@ class Admin:
                 input("Time (HH:MM): ").strip(), "%H:%M"
             ).time()
             self.connector.rollback()
-            cursor = self.connector.cursor()
-            cursor.execute(add_mov_screen_query, {"ri": room_id, "sd": screening_date, "st": screening_time, "ml": movie_language, "mi": movie_id})
+            self.connector.start_transaction(isolation_level="READ COMMITTED")
+            cursor = self.connector.cursor(buffered=True)
+            # Serialize scheduling requests for the same theater before checking overlaps.
+            cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
+            if cursor.fetchone() is not None:
+                cursor.execute(add_mov_screen_query, {
+                    "ri": room_id, "sd": screening_date, "st": screening_time,
+                    "ml": movie_language, "mi": movie_id,
+                })
             if cursor.rowcount == 0:
                 self.connector.rollback()
                 print("Screening rejected. Check the movie ID, theater ID, and available language. "
@@ -39,7 +47,7 @@ class Admin:
         finally:
             if cursor is not None:
                 cursor.close()
-        
+
     def screen_sched(self):
         cursor = None
         try:

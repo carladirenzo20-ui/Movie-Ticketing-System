@@ -1,22 +1,15 @@
 -- Part 4: five queries. Run this file in the selected cinema database.
 
 -- QUERY 1: Search screenings by movie title (joins, filtering and ordering).
-SET @title = 'Inception';
 SELECT M.title, S.screening_date, S.screening_time, S.movie_language, T.room_id
 FROM Movies M
 JOIN Schedule S ON M.movie_id = S.movie_id
 JOIN Theaters T ON S.room_id = T.room_id
-WHERE M.title LIKE CONCAT('%', @title, '%')
+WHERE M.title LIKE '%Inception%'
 ORDER BY S.screening_date ASC, S.screening_time ASC;
 
 -- QUERY 2: Parameterized purchase history, also executed by Client.prev_purch.
--- Connector/Python template used in src/client.py (named parameter i):
--- SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, 'Cash') AS payment_type,
---        p.screening_date, p.screening_time
--- FROM Ticket_Purchase p LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
--- WHERE p.client_id = %(i)s
--- ORDER BY p.screening_date DESC, p.screening_time DESC
--- The same query uses a native MySQL parameter below so this file is executable.
+-- EXECUTE passes the sample client ID to the ? placeholder.
 SET @client_id = 1;
 PREPARE purchase_history FROM
     'SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, ''Cash'') AS payment_type,
@@ -40,7 +33,7 @@ LEFT JOIN Ticket_Purchase P
 GROUP BY M.movie_id, M.title
 ORDER BY revenue DESC;
 
--- QUERY 4: Remaining seats for upcoming screenings.
+-- QUERY 4: Remaining seats from a chosen date.
 SELECT M.title, S.screening_date, S.screening_time, T.room_id, T.max_capacity,
        T.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats
 FROM Schedule S
@@ -49,7 +42,7 @@ JOIN Theaters T ON S.room_id = T.room_id
 LEFT JOIN Screening_Sales sales
   ON sales.room_id = S.room_id AND sales.screening_date = S.screening_date
  AND sales.screening_time = S.screening_time
-WHERE S.screening_date >= CURRENT_DATE()
+WHERE S.screening_date >= '2026-11-15'
 ORDER BY available_seats ASC, S.screening_date ASC, S.screening_time ASC;
 
 -- QUERY 5: Clients who purchased more than one ticket (GROUP BY and HAVING).
