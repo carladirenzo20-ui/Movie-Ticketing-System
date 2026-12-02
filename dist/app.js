@@ -4,85 +4,136 @@
   const html = value => String(value).replace(/[&<>"']/g, char => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   })[char]);
-  const {
-    movies, rooms, movieById, roomById, payments, today, week, showsForDate,
-    key, price, remaining, sold, minutes, money, weekday, shortDate, fullDate,
-  } = Cinema;
-  const storeKey = 'cinema-studio-demo-v1';
-  const datePattern = /^\d{4}-\d{2}-\d{2}$/;
-  const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+  const { art, today, key, money, label, weekday, month, shortDate, fullDate, expiry } = Cinema;
   const dialog = $('#dialog');
   const dialogBody = $('#dialog-content');
   const search = $('#movie-search');
   const genreFilter = $('#genre-filter');
   const languageFilter = $('#language-filter');
-  let selectedDate = today;
+  const loginForm = $('#login-form');
+  const adminPanel = $('#admin-view');
+  const clientView = $('#program-view');
+  const paymentTypes = ['Credit Card', 'PayPal', 'Apple Pay', 'Google Pay'];
+  let user = null;
+  let role = 'client';
+  let demos = [];
+  let selectedDate = '';
   let adminTab = 'shows';
   let booking;
-  let state = readState();
+  let data;
+  let movieById;
+  let roomById;
 
-  function readState() {
-    try {
-      const saved = JSON.parse(localStorage.getItem(storeKey));
-      if (Array.isArray(saved?.shows) && Array.isArray(saved?.orders)) return saved;
-    } catch {
-      // The public catalog remains available when browser storage is blocked.
-    }
-    return { shows: [], orders: [] };
+  function message(node, text) {
+    node.textContent = text;
+    node.hidden = !text;
   }
 
-  function saveState(next) {
-    try {
-      localStorage.setItem(storeKey, JSON.stringify(next));
-    } catch {
-      throw new Error('Il browser non ha salvato le modifiche. Verifica le impostazioni di archiviazione e riprova.');
-    }
-    state = next;
-  }
-
-  function withLatestState(action) {
-    const update = () => {
-      state = readState();
-      return action();
+  async function api(route, body) {
+    const request = body === undefined ? undefined : {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     };
-    return navigator.locks ? navigator.locks.request(storeKey, update) : Promise.resolve().then(update);
+    const response = await fetch('/api/' + route, request);
+    if (!response.headers.get('Content-Type')?.startsWith('application/json')) {
+      throw new Error('Apri Cinema Studio dall’indirizzo del server locale per collegarti a MySQL.');
+    }
+    const payload = await response.json();
+    if (!response.ok) {
+      if (response.status === 401 && user) showLogin(payload.error);
+      throw new Error(payload.error);
+    }
+    return payload;
   }
 
-  function listedDates() {
-    return [...new Set([...week, ...state.shows.map(show => show.date).filter(date => date >= today)])].sort();
-  }
-
-  function allShows() {
-    return [...listedDates().flatMap(showsForDate), ...state.shows.filter(show => show.date >= today)]
-      .sort((a, b) => key(a).localeCompare(key(b)));
-  }
-
-  const options = values => values.map(value => `<option value="${html(value)}">${html(value)}</option>`).join('');
+  const options = (values, text = value => value) => values.map(value => `<option value="${html(value)}">${html(text(value))}</option>`).join('');
   const distinct = values => [...new Set(values)].sort((a, b) => a.localeCompare(b, 'it'));
   const duration = movie => `${Math.floor(movie.minutes / 60)} h ${movie.minutes % 60} min`;
   const normalize = value => value.toLocaleLowerCase('it').normalize('NFD').replace(/\p{Diacritic}/gu, '').trim();
-  const format = show => roomById.get(show.roomId).format;
+  const format = room => [room.is3D ? '3D' : '2D', room.premiumSound ? 'Audio premium' : ''].filter(Boolean).join(' · ');
   const seatsLabel = count => count === 0 ? 'Esaurito' : count === 1 ? '1 posto' : `${count} posti`;
-  const empty = (title, copy, button) => `<div class="empty"><h3>${title}</h3><p>${copy}</p>${button}</div>`;
+  const paymentLabel = method => `${label(method.type)}${method.last4 ? ' •••• ' + method.last4 : ''}`;
+  const empty = (title, copy, button = '') => `<div class="empty"><h3>${title}</h3><p>${copy}</p>${button}</div>`;
+  const listedDates = () => [...new Set(data.catalog.shows.map(show => show.date))];
 
-  genreFilter.insertAdjacentHTML('beforeend', options(distinct(movies.flatMap(movie => movie.genres))));
-  languageFilter.insertAdjacentHTML('beforeend', options(distinct(movies.flatMap(movie => movie.languages))));
+  function renderDemoButtons() {
+    const accounts = demos.filter(demo => demo.role === role);
+    $('#demo-access').hidden = !accounts.length;
+    $('#demo-buttons').innerHTML = accounts.map(account => (
+      `<button type="button" class="button button-outline" data-demo="${html(account.email)}">Usa ${html(account.name)}</button>`
+    )).join('');
+  }
+
+  function selectRole(next) {
+    role = next;
+    document.querySelectorAll('[data-role]').forEach(button => button.setAttribute('aria-pressed', button.dataset.role === role));
+    loginForm.reset();
+    message($('#login-error'), '');
+    renderDemoButtons();
+  }
+
+  function showLogin(error = '', focus = true) {
+    user = null;
+    data = null;
+    if (dialog.open) dialog.close();
+    for (const selector of ['#site-header', '#site-footer', '#program-view', '#ticket-view', '#admin-view']) $(selector).hidden = true;
+    $('#login-view').hidden = false;
+    message($('#page-error'), '');
+    message($('#login-error'), error);
+    loginForm.elements.password.value = '';
+    if (focus) $('#login-title').focus();
+    window.scrollTo(0, 0);
+  }
+
+  async function loadData(account = user) {
+    const secondary = account.role === 'client' ? 'account' : 'reports';
+    const [catalog, extra] = await Promise.all([api('catalog'), api(secondary)]);
+    data = { catalog, ...extra };
+    movieById = new Map(catalog.movies.map(movie => [movie.id, movie]));
+    roomById = new Map(catalog.rooms.map(room => [room.id, room]));
+  }
+
+  async function enter(account, keepRoute = false) {
+    await loadData(account);
+    user = account;
+    const isAdmin = user.role === 'admin';
+    $('#login-view').hidden = true;
+    $('#site-header').hidden = false;
+    $('#site-footer').hidden = false;
+    document.querySelectorAll('[data-nav]').forEach(link => {
+      link.hidden = isAdmin !== (link.dataset.nav === 'gestione');
+    });
+    document.querySelectorAll('.brand[href]').forEach(link => link.setAttribute('href', isAdmin ? '#gestione' : '#'));
+    $('#footer-status').textContent = user.name + (isAdmin ? ' · Amministratore' : ' · Cliente');
+    $('#ticket-intro').textContent = 'Storico acquisti di ' + user.name + '.';
+    if (!keepRoute || location.hash === '#gestione' && !isAdmin) {
+      history.replaceState(null, '', isAdmin ? '#gestione' : location.pathname + location.search);
+    }
+    selectedDate = '';
+    search.value = '';
+    const catalog = data.catalog;
+    genreFilter.innerHTML = '<option value="">Tutti i generi</option>' + options(distinct(catalog.movies.flatMap(movie => movie.genres.map(label))));
+    languageFilter.innerHTML = '<option value="">Tutte le lingue</option>' + options(distinct(catalog.shows.map(show => show.language)), label);
+    $('.hero').hidden = !movieById.has(7);
+    $('#featured-button').hidden = !catalog.shows.some(show => show.movieId === 7);
+    if (!isAdmin) render();
+    navigate(keepRoute);
+  }
 
   function renderDates() {
     const tabs = [{ date: '', label: 'Tutti i giorni', content: `${icon('calendar')}<small>Tutti</small>` },
       ...listedDates().map(date => ({
         date,
         label: date === today ? `Oggi, ${fullDate(date)}` : fullDate(date),
-        content: `<small>${date === today ? 'Oggi' : weekday(date)}</small><span>${Number(date.slice(8))}</span>`,
+        content: `<small>${date === today ? 'Oggi' : weekday(date)}</small><span>${Number(date.slice(8))} ${month(date)}</span>`,
       })),
     ];
-    $('#date-strip').innerHTML = tabs.map(({ date, label, content }) => (
-      `<button type="button" class="date-button" data-select-date="${html(date)}" aria-label="${html(label)}" aria-pressed="${date === selectedDate}">${content}</button>`
+    $('#date-strip').innerHTML = tabs.map(({ date, label: name, content }) => (
+      `<button type="button" class="date-button" data-select-date="${html(date)}" aria-label="${html(name)}" aria-pressed="${date === selectedDate}">${content}</button>`
     )).join('');
   }
 
   function programShows() {
-    return allShows().filter(show => (
+    return data.catalog.shows.filter(show => (
       (!selectedDate || show.date === selectedDate) &&
       (!languageFilter.value || show.language === languageFilter.value)
     ));
@@ -91,9 +142,10 @@
   function movieCard(movie, shows) {
     const day = shows[0].date;
     const times = shows.filter(show => show.date === day);
-    const bestPrice = Math.min(...shows.map(price));
-    const poster = movie.image
-      ? `<img src="assets/${movie.image}" width="500" height="750" alt="">`
+    const bestPrice = Math.min(...shows.map(show => show.price));
+    const image = art.get(movie.id);
+    const poster = image
+      ? `<img src="assets/${image}" width="500" height="750" alt="">`
       : `<div class="poster-placeholder">${icon('film')}${html(movie.title)}</div>`;
     return `
       <article class="movie-card">
@@ -103,12 +155,11 @@
         </button>
         <div class="movie-body">
           <h3>${html(movie.title)}</h3>
-          <p class="movie-meta">${movie.genres[0]} · ${duration(movie)}</p>
+          <p class="movie-meta">${html(movie.genres.map(label).join(' · '))} · ${duration(movie)}</p>
           <p class="movie-date">${icon('calendar')} ${day === today ? 'Oggi' : shortDate(day)}</p>
-          <div class="movie-times">${times.map(show => {
-            const available = remaining(show, state.orders);
-            return `<button type="button" class="time-button" data-show="${html(key(show))}" aria-label="${html(movie.title)}, ore ${html(show.time)}, ${format(show)}, ${seatsLabel(available)}" ${available ? '' : 'disabled'}>${html(show.time)}</button>`;
-          }).join('')}</div>
+          <div class="movie-times">${times.map(show => (
+            `<button type="button" class="time-button" data-show="${html(key(show))}" aria-label="${html(movie.title)}, ore ${html(show.time)}, ${format(roomById.get(show.roomId))}, ${seatsLabel(show.remaining)}" ${show.remaining > 0 ? '' : 'disabled'}>${html(show.time)}</button>`
+          )).join('')}</div>
           <button type="button" class="movie-link" data-movie="${movie.id}">Dettagli e orari</button>
         </div>
       </article>`;
@@ -117,9 +168,9 @@
   function renderProgram() {
     const query = normalize(search.value);
     const shows = programShows();
-    const matches = movies.filter(movie => (
+    const matches = data.catalog.movies.filter(movie => (
       normalize(movie.title).includes(query) &&
-      (!genreFilter.value || movie.genres.includes(genreFilter.value)) &&
+      (!genreFilter.value || movie.genres.map(label).includes(genreFilter.value)) &&
       shows.some(show => show.movieId === movie.id)
     ));
     $('#results-count').textContent = matches.length === 1 ? '1 film' : `${matches.length} film`;
@@ -129,20 +180,28 @@
   }
 
   function renderTickets() {
-    const count = state.orders.reduce((total, order) => total + order.count, 0);
+    const count = data.orders.reduce((total, order) => total + order.count, 0);
     const badge = $('#ticket-count');
     badge.textContent = count;
     badge.hidden = count === 0;
-    $('#ticket-list').innerHTML = state.orders.length
-      ? [...state.orders].reverse().map(order => `
+    $('#ticket-list').innerHTML = data.orders.length
+      ? data.orders.map(order => `
         <article class="saved-ticket">
           <span class="brand-mark">${icon('ticket')}</span>
-          <div><h2>${html(movieById.get(order.movieId)?.title || 'Spettacolo')}</h2>
-          <p>${fullDate(order.date)} · ${html(order.time)} · Sala ${Number(order.roomId)}</p>
-          <p>${Number(order.count)} ${order.count === 1 ? 'biglietto' : 'biglietti'} · ${html(order.payment)}</p></div>
+          <div><h2>${html(order.title)}</h2>
+          <p>${fullDate(order.date)} · ${html(order.time)} · Sala ${order.roomId}</p>
+          <p>${order.count} ${order.count === 1 ? 'biglietto' : 'biglietti'} · ${html(order.payment ? label(order.payment) : 'In cassa')}</p></div>
           <p class="receipt-code"><strong>${money(order.total)}</strong>${html(order.id)}</p>
         </article>`).join('')
-      : empty('Ancora nessun biglietto', 'Scegli un film e un orario per fare una prenotazione demo.', '<a class="button button-primary" href="#programmazione">Vai alla programmazione</a>');
+      : empty('Ancora nessun biglietto', 'Scegli un film e un orario per prenotare.', '<a class="button button-primary" href="#programmazione">Vai alla programmazione</a>');
+    $('#payment-list').innerHTML = data.methods.length
+      ? data.methods.map(method => `<article class="saved-ticket">
+        <span class="brand-mark">${icon('ticket')}</span>
+        <div><h3>${html(paymentLabel(method))}</h3><p>Scadenza ${expiry(method.expires)}</p>
+        ${method.used ? '<p>Associato a un acquisto</p>' : ''}</div>
+        ${method.used ? '' : `<button type="button" class="button button-outline" data-delete-method="${method.id}">Rimuovi</button>`}
+      </article>`).join('')
+      : '<p class="small-note">Nessun metodo registrato. È sempre disponibile il pagamento in cassa.</p>';
   }
 
   function table(headers, rows, label) {
@@ -152,47 +211,48 @@
   }
 
   function renderAdmin() {
-    if ($('#admin-view').hidden) return;
-    const shows = allShows();
-    const volume = state.orders.reduce((total, order) => total + order.count, 0);
-    const revenue = state.orders.reduce((total, order) => total + order.total, 0);
-    const stats = [['Spettacoli in calendario', shows.length], ['Biglietti prenotati qui', volume], ['Incasso demo in questo browser', money(revenue)]];
-    $('#admin-stats').innerHTML = stats.map(([label, value]) => `<dl class="stat"><dt>${label}</dt><dd>${value}</dd></dl>`).join('');
+    const { catalog, films, total, tickets } = data;
+    const stats = [['Spettacoli in archivio', catalog.shows.length], ['Biglietti venduti', tickets], ['Incasso registrato', money(total)]];
+    $('#admin-stats').innerHTML = stats.map(([name, value]) => `<dl class="stat"><dt>${name}</dt><dd>${value}</dd></dl>`).join('');
     document.querySelectorAll('[data-admin-tab]').forEach(button => button.setAttribute('aria-pressed', button.dataset.adminTab === adminTab));
     if (adminTab === 'shows') {
-      const rows = shows.map(show => [
-        movieById.get(show.movieId).title, shortDate(show.date), show.time, show.roomId, show.language,
-        roomById.get(show.roomId).capacity, sold(show, state.orders), remaining(show, state.orders), money(price(show)),
-      ]);
+      const rows = catalog.shows.map(show => {
+        const capacity = roomById.get(show.roomId).capacity;
+        return [
+          movieById.get(show.movieId).title, fullDate(show.date), show.time, show.roomId, label(show.language),
+          capacity, capacity - show.remaining, show.remaining, money(show.price),
+        ];
+      });
       $('#admin-content').innerHTML = table(['Film', 'Giorno', 'Ora', 'Sala', 'Lingua', 'Capienza', 'Venduti', 'Liberi', 'Prezzo'], rows, 'Capienza per spettacolo');
     } else {
-      const rows = movies.map(movie => {
-        const orders = state.orders.filter(order => order.movieId === movie.id);
-        return [movie.title, orders.length, orders.reduce((total, order) => total + order.count, 0), orders.reduce((total, order) => total + order.total, 0)];
-      }).sort((a, b) => b[3] - a[3]).map(([title, count, tickets, total]) => [title, count, tickets, money(total)]);
-      $('#admin-content').innerHTML = table(['Film', 'Prenotazioni', 'Biglietti', 'Incasso demo'], rows, 'Vendite demo per film');
+      const rows = films.map(film => [film.title, film.orders, money(film.total)]);
+      $('#admin-content').innerHTML = table(['Film', 'Acquisti', 'Incasso'], rows, 'Vendite per film');
     }
   }
 
   function render() {
-    renderDates();
-    renderProgram();
-    renderTickets();
-    renderAdmin();
+    if (user.role === 'admin') {
+      renderAdmin();
+    } else {
+      renderDates();
+      renderProgram();
+      renderTickets();
+    }
   }
 
   function navigate(initial = false) {
+    if (!user) return;
     const fragment = location.hash.slice(1);
     if (fragment === 'content' && !initial) return;
-    const route = ['gestione', 'biglietti'].includes(fragment) ? fragment : 'programmazione';
-    $('#program-view').hidden = route !== 'programmazione';
+    const route = user.role === 'admin' ? 'gestione' : fragment === 'biglietti' ? 'biglietti' : 'programmazione';
+    clientView.hidden = route !== 'programmazione';
     $('#ticket-view').hidden = route !== 'biglietti';
-    $('#admin-view').hidden = route !== 'gestione';
+    adminPanel.hidden = route !== 'gestione';
     for (const link of document.querySelectorAll('header [data-nav]')) {
       if (link.dataset.nav === route) link.setAttribute('aria-current', 'page');
       else link.removeAttribute('aria-current');
     }
-    renderAdmin();
+    if (route === 'gestione') renderAdmin();
     if (route === 'gestione' || route === 'biglietti') {
       window.scrollTo(0, 0);
       if (!initial) $(route === 'gestione' ? '#admin-title' : '#tickets-title').focus({ preventScroll: true });
@@ -200,6 +260,7 @@
       $('#programmazione').scrollIntoView();
     } else {
       window.scrollTo(0, 0);
+      if (!initial) $('#content').focus({ preventScroll: true });
     }
   }
 
@@ -211,31 +272,34 @@
   }
 
   const title = text => `<h2 id="dialog-title" tabindex="-1">${html(text)}</h2>`;
+  const submitActions = text => `<p class="form-error" role="alert" hidden></p>
+    <div class="dialog-actions"><button type="submit" class="button button-primary">${text}</button></div>`;
 
   function chooseShow(movieId, filtered = false) {
     const movie = movieById.get(movieId);
-    const shows = (filtered ? programShows() : allShows()).filter(show => show.movieId === movieId);
+    const shows = (filtered ? programShows() : data.catalog.shows).filter(show => show.movieId === movieId);
     const list = shows.map(show => {
-      const available = remaining(show, state.orders);
-      return `<button type="button" class="show-choice" data-show="${html(key(show))}" ${available ? '' : 'disabled'}>
-        <span><strong>${show.date === today ? 'Oggi' : shortDate(show.date)} · ${html(show.time)}</strong><small>Sala ${Number(show.roomId)} · ${html(show.language)} · ${format(show)}</small></span>
-        <span><strong>${available ? money(price(show)) : 'Esaurito'}</strong>${available ? `<small>${seatsLabel(available)} disponibili</small>` : ''}</span>
+      const available = show.remaining;
+      return `<button type="button" class="show-choice" data-show="${html(key(show))}" ${available > 0 ? '' : 'disabled'}>
+        <span><strong>${show.date === today ? 'Oggi' : shortDate(show.date)} · ${html(show.time)}</strong><small>Sala ${show.roomId} · ${html(label(show.language))} · ${format(roomById.get(show.roomId))}</small></span>
+        <span><strong>${available > 0 ? money(show.price) : 'Esaurito'}</strong>${available > 0 ? `<small>${seatsLabel(available)} disponibili</small>` : ''}</span>
       </button>`;
     }).join('');
-    showDialog(`${title(movie.title)}<p class="dialog-description">${html(movie.description)}<br>${duration(movie)} · ${movie.genres.join(' · ')}</p>
+    showDialog(`${title(movie.title)}<p class="dialog-description">${html(movie.description)}<br>${duration(movie)} · ${html(movie.genres.map(label).join(' · '))}</p>
       <h3>Scegli uno spettacolo</h3><div class="show-list">${list || '<p class="small-note">Nessun orario disponibile per i filtri selezionati.</p>'}</div>
       ${filtered ? `<button type="button" class="movie-link" data-movie="${movieId}" data-all-shows>Mostra tutti gli orari</button>` : ''}`);
   }
 
   function startBooking(showKey) {
-    const show = allShows().find(item => key(item) === showKey);
-    if (!show || !remaining(show, state.orders)) return;
+    const show = data.catalog.shows.find(item => key(item) === showKey);
+    if (!show || show.remaining <= 0) return;
     booking = { show, count: 1 };
+    const methods = data.methods.map(method => `<option value="${method.id}">${html(paymentLabel(method))}</option>`).join('');
     showDialog(`${title(movieById.get(show.movieId).title)}
       <div class="booking-summary">
         <span>${icon('calendar')} ${fullDate(show.date)} alle ${html(show.time)}</span>
-        <span>${icon('film')} Sala ${Number(show.roomId)} · ${format(show)} · ${html(show.language)}</span>
-        <span>${icon('ticket')} ${seatsLabel(remaining(show, state.orders))} disponibili · ${money(price(show))} a biglietto</span>
+        <span>${icon('film')} Sala ${show.roomId} · ${format(roomById.get(show.roomId))} · ${html(label(show.language))}</span>
+        <span>${icon('ticket')} ${seatsLabel(show.remaining)} disponibili · ${money(show.price)} a biglietto</span>
       </div>
       <form class="booking-form" id="booking-form">
         <div class="booking-line"><span>Biglietti</span><div class="stepper">
@@ -243,9 +307,9 @@
           <output id="quantity" aria-label="Quantità biglietti"></output>
           <button type="button" class="icon-button" data-quantity="1" aria-label="Aggiungi un biglietto">${icon('plus')}</button>
         </div></div>
-        <label class="field">Pagamento simulato<select name="payment" class="control">${options(payments)}</select></label>
+        <label class="field">Pagamento<select name="payment" class="control"><option value="">In cassa</option>${methods}</select></label>
         <div class="booking-line total-line"><span>Totale</span><strong id="booking-total" aria-live="polite"></strong></div>
-        <p class="small-note">Prenotazione demo. Non verrà effettuato alcun addebito.</p>
+        <p class="small-note">Il pagamento è registrato a fini dimostrativi.</p>
         <p class="form-error" role="alert" hidden></p>
         <div class="dialog-actions">
           <button type="button" class="button button-outline" data-movie="${show.movieId}" data-all-shows>Altri orari</button>
@@ -256,78 +320,62 @@
   }
 
   function updateQuantity(delta) {
-    const available = remaining(booking.show, state.orders);
-    booking.count = Math.min(Math.max(booking.count + delta, 1), available);
+    booking.count = Math.min(Math.max(booking.count + delta, 1), booking.show.remaining);
     $('#quantity').value = booking.count;
-    $('#booking-total').textContent = money(booking.count * price(booking.show));
+    $('#booking-total').textContent = money(booking.count * booking.show.price);
     $('[data-quantity="-1"]').disabled = booking.count <= 1;
-    $('[data-quantity="1"]').disabled = booking.count >= available;
+    $('[data-quantity="1"]').disabled = booking.count >= booking.show.remaining;
   }
 
-  function createOrder(payment) {
-    const { show, count } = booking;
-    return withLatestState(() => {
-      const available = remaining(show, state.orders);
-      if (count > available) throw new Error(`La disponibilità è cambiata. ${seatsLabel(available)}. Riapri lo spettacolo per riprovare.`);
-      if (!payments.includes(payment)) throw new Error('Scegli un metodo di pagamento demo.');
-      const id = 'CS-' + crypto.getRandomValues(new Uint32Array(2)).join('').slice(0, 12);
-      const order = {
-        id, showKey: key(show), date: show.date, time: show.time, movieId: show.movieId,
-        roomId: show.roomId, count, payment, total: count * price(show),
-      };
-      saveState({ ...state, orders: [...state.orders, order] });
-      return order;
-    });
-  }
-
-  function receipt(order) {
+  function receipt(order, show, count) {
     showDialog(`<div class="success-mark">${icon('check')}</div>${title('Prenotazione confermata')}
-      <p class="dialog-description">${html(movieById.get(order.movieId).title)} · ${order.count} ${order.count === 1 ? 'biglietto' : 'biglietti'}<br>
-      ${fullDate(order.date)} alle ${html(order.time)} · Sala ${Number(order.roomId)}</p>
+      <p class="dialog-description">${html(movieById.get(show.movieId).title)} · ${count} ${count === 1 ? 'biglietto' : 'biglietti'}<br>
+      ${fullDate(show.date)} alle ${html(show.time)} · Sala ${show.roomId}</p>
       <div class="booking-line booking-summary"><span>Codice ${html(order.id)}</span><strong>${money(order.total)}</strong></div>
       <div class="dialog-actions"><button type="button" class="button button-outline" data-close>Chiudi</button>
       <a href="#biglietti" class="button button-primary" data-close>I miei biglietti</a></div>`);
   }
 
   function addShowDialog() {
+    const { movies, rooms } = data.catalog;
+    if (!movies.length || !rooms.length) return;
     showDialog(`${title('Aggiungi spettacolo')}
       <form id="add-show-form" class="admin-form">
         <label class="field">Film<select class="control" name="movieId">${movies.map(movie => `<option value="${movie.id}">${html(movie.title)}</option>`).join('')}</select></label>
         <div class="paired-fields">
-          <label class="field">Giorno<input class="control" type="date" name="date" min="${today}" value="${today}" required></label>
+          <label class="field">Giorno<input class="control" type="date" name="date" value="${today}" required></label>
           <label class="field">Orario<input class="control" type="time" name="time" min="10:00" max="23:59" value="10:00" required></label>
         </div>
         <div class="paired-fields">
-          <label class="field">Sala<select class="control" name="roomId">${rooms.map(room => `<option value="${room.id}" ${room.id === 99 ? 'selected' : ''}>Sala ${room.id} · ${room.format}</option>`).join('')}</select></label>
-          <label class="field">Lingua<select class="control" name="language">${options(movies[0].languages)}</select></label>
+          <label class="field">Sala<select class="control" name="roomId">${rooms.map(room => `<option value="${room.id}">Sala ${room.id} · ${format(room)}</option>`).join('')}</select></label>
+          <label class="field">Lingua<select class="control" name="language">${options(movies[0].languages, label)}</select></label>
         </div>
         <p class="small-note">Gli spettacoli devono rientrare tra le 10:00 e le 23:59, senza sovrapposizioni nella stessa sala.</p>
-        <p class="form-error" role="alert" hidden></p>
-        <div class="dialog-actions"><button type="submit" class="button button-primary">Salva spettacolo</button></div>
+        ${submitActions('Salva spettacolo')}
       </form>`);
   }
 
-  function addShow(fields) {
-    const date = fields.get('date');
-    const time = fields.get('time');
-    const movieId = Number(fields.get('movieId'));
-    const roomId = Number(fields.get('roomId'));
-    const language = fields.get('language');
-    const movie = movieById.get(movieId);
-    if (!datePattern.test(date) || date < today || !timePattern.test(time) || !roomById.has(roomId) || !movie?.languages.includes(language)) {
-      throw new Error('Controlla la data, la sala e la lingua del film.');
-    }
-    const start = minutes(time);
-    const end = start + movie.minutes;
-    if (start < minutes('10:00') || end > minutes('23:59')) throw new Error('Lo spettacolo deve terminare entro le 23:59.');
-    return withLatestState(() => {
-      const sameRoom = [...showsForDate(date), ...state.shows.filter(show => show.date === date)].filter(show => show.roomId === roomId);
-      if (sameRoom.some(show => {
-        const otherStart = minutes(show.time);
-        return otherStart < end && otherStart + movieById.get(show.movieId).minutes > start;
-      })) throw new Error('La sala è già occupata in questa fascia oraria.');
-      saveState({ ...state, shows: [...state.shows, { date, time, movieId, roomId, language, demoSold: 0 }] });
-    });
+  function addPaymentDialog() {
+    showDialog(`${title('Aggiungi metodo demo')}
+      <form id="add-payment-form" class="admin-form">
+        <label class="field">Tipo<select class="control" name="type">${options(paymentTypes, label)}</select></label>
+        <div class="paired-fields">
+          <label class="field">Ultime 4 cifre fittizie<input class="control" name="last4" type="text" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="1234" required></label>
+          <label class="field">Scadenza<input class="control" type="date" name="expires" required></label>
+        </div>
+        ${submitActions('Salva metodo')}
+      </form>`);
+  }
+
+  function deletePaymentDialog(id) {
+    const method = data.methods.find(item => item.id === id);
+    if (!method || method.used) return;
+    showDialog(`${title('Rimuovi metodo di pagamento')}
+      <p class="dialog-description">Vuoi rimuovere ${html(paymentLabel(method))} dai tuoi metodi di pagamento?</p>
+      <form id="delete-payment-form">
+        <input type="hidden" name="methodId" value="${method.id}">
+        ${submitActions('Rimuovi metodo')}
+      </form>`);
   }
 
   function resetFilters() {
@@ -343,15 +391,22 @@
   document.addEventListener('click', event => {
     const action = event.target.closest('button, a[data-close]');
     if (!action) return;
-    const { movie, show, quantity, selectDate, adminTab: tab } = action.dataset;
-    if (action.matches('.dialog-close, [data-close]')) dialog.close();
+    const { movie, show, quantity, selectDate, adminTab: tab, role: newRole, demo, deleteMethod } = action.dataset;
+    if (newRole) selectRole(newRole);
+    else if (demo) {
+      const account = demos.find(item => item.email === demo);
+      loginForm.elements.email.value = account.email;
+      loginForm.elements.password.value = account.password;
+      loginForm.querySelector('button[type="submit"]').focus();
+    } else if (action.matches('.dialog-close, [data-close]')) dialog.close();
     else if (movie) chooseShow(Number(movie), !action.hasAttribute('data-all-shows'));
     else if (show) startBooking(show);
     else if (quantity) updateQuantity(Number(quantity));
+    else if (deleteMethod) deletePaymentDialog(Number(deleteMethod));
     else if (action.hasAttribute('data-reset')) resetFilters();
     else if (selectDate !== undefined) {
       selectedDate = selectDate;
-      for (const button of $('#date-strip').querySelectorAll('button')) button.setAttribute('aria-pressed', button === action);
+      $('#date-strip').querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', button === action));
       renderProgram();
     } else if (tab) {
       adminTab = tab;
@@ -372,31 +427,79 @@
     if (button.disabled) return;
     const error = form.querySelector('.form-error');
     button.disabled = true;
-    error.hidden = true;
+    message(error, '');
+    let receiptDetails;
     try {
-      const fields = new FormData(form);
+      const fields = Object.fromEntries(new FormData(form));
       if (form.id === 'booking-form') {
-        const order = await createOrder(fields.get('payment'));
-        render();
-        if (dialog.open) receipt(order);
-      } else {
-        await addShow(fields);
+        const { show, count } = booking;
+        const { roomId, date, time } = show;
+        const order = await api('bookings', { roomId, date, time, count, paymentId: fields.payment ? Number(fields.payment) : null });
+        receiptDetails = [order, show, count];
+      } else if (form.id === 'add-show-form') {
+        await api('screenings', { ...fields, movieId: Number(fields.movieId), roomId: Number(fields.roomId) });
         adminTab = 'shows';
-        render();
-        if (dialog.open) dialog.close();
+      } else if (form.id === 'add-payment-form') {
+        await api('payments', fields);
+      } else if (form.id === 'delete-payment-form') {
+        await api('payments/delete', { id: Number(fields.methodId) });
       }
     } catch (failure) {
-      error.textContent = failure.message;
-      error.hidden = false;
-    } finally {
+      message(error, failure.message);
       button.disabled = false;
+      return;
+    }
+    if (dialog.open) {
+      if (receiptDetails) receipt(...receiptDetails);
+      else dialog.close();
+    }
+    try {
+      await loadData();
+      render();
+      message($('#page-error'), '');
+    } catch (failure) {
+      if (user) message($('#page-error'), 'Modifica salvata. Ricarica la pagina per aggiornare i dati.');
     }
   });
 
   dialog.addEventListener('change', event => {
     if (event.target.name === 'movieId') {
       const movie = movieById.get(Number(event.target.value));
-      event.target.form.elements.language.innerHTML = options(movie.languages);
+      event.target.form.elements.language.innerHTML = options(movie.languages, label);
+    }
+  });
+
+  loginForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = loginForm.querySelector('button[type="submit"]');
+    if (button.disabled) return;
+    button.disabled = true;
+    message($('#login-error'), '');
+    try {
+      const fields = Object.fromEntries(new FormData(loginForm));
+      const session = await api('login', { ...fields, role });
+      loginForm.reset();
+      adminTab = 'shows';
+      await enter(session.user);
+    } catch (error) {
+      message($('#login-error'), error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  $('#logout').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+      await api('logout', {});
+      history.replaceState(null, '', location.pathname + location.search);
+      showLogin();
+      selectRole('client');
+    } catch (error) {
+      message($('#page-error'), error.message);
+    } finally {
+      button.disabled = false;
     }
   });
 
@@ -405,14 +508,19 @@
   languageFilter.addEventListener('change', renderProgram);
   $('#featured-button').addEventListener('click', () => chooseShow(7));
   $('#add-show').addEventListener('click', addShowDialog);
+  $('#add-payment').addEventListener('click', addPaymentDialog);
   window.addEventListener('hashchange', () => navigate());
-  window.addEventListener('storage', event => {
-    if (event.key === storeKey || event.key === null) {
-      state = readState();
-      if (selectedDate && !listedDates().includes(selectedDate)) selectedDate = today;
-      render();
+  (async () => {
+    try {
+      if (location.protocol === 'file:') {
+        throw new Error('Avvia il server locale e apri http://127.0.0.1:8765 per collegarti a MySQL.');
+      }
+      const session = await api('session');
+      demos = session.demos;
+      renderDemoButtons();
+      if (session.user) await enter(session.user, true);
+    } catch (error) {
+      showLogin(error.message, false);
     }
-  });
-  render();
-  navigate(true);
+  })();
 })();

@@ -61,9 +61,31 @@ h1, h2, h3, p { margin: 0; }
 .button-primary:disabled { background: #3d4430; color: #a1a78e; }
 .button-outline { border-color: var(--line); background: var(--surface); color: var(--text); }
 .button-outline:hover, .button-outline[aria-current] { border-color: #687051; background: var(--surface-raised); }
-.header-tickets { justify-self: end; }
+.header-actions { display: flex; justify-self: end; align-items: center; gap: 7px; }
 .header-tickets .icon { color: var(--accent); }
 .ticket-count { min-width: 20px; padding: 2px 4px; text-align: center; border-radius: 4px; background: var(--accent); color: var(--accent-ink); font-size: .72rem; }
+
+.login-view { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(420px, 1fr); }
+.login-visual { position: relative; min-height: 430px; padding: clamp(20px, 4vw, 58px); background: linear-gradient(160deg, #12130fed, transparent 47%), linear-gradient(0deg, #101110 0%, transparent 58%), url("assets/dune-hero.jpg") 52% center / cover no-repeat; }
+.login-visual .brand { position: relative; font-size: 1.2rem; }
+.login-panel { align-self: center; width: min(100%, 522px); margin-inline: auto; padding: 40px clamp(22px, 5vw, 65px); }
+.login-panel h1 { font-size: clamp(1.95rem, 3.3vw, 3.1rem); letter-spacing: -.055em; line-height: 1.04; margin-bottom: 12px; }
+.login-panel > p { color: var(--muted); line-height: 1.55; }
+.role-options, .demo-buttons { display: flex; gap: 8px; flex-wrap: wrap; }
+.role-options { margin-block: 22px 18px; }
+.role-options button { flex: 1; display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 43px; padding: 7px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); background: var(--surface); font-size: .85rem; font-weight: 650; }
+.role-options button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); background: var(--surface-raised); }
+.role-options button:hover { border-color: var(--accent); }
+.login-form { display: grid; gap: 14px; }
+.login-form .control { background: var(--surface); }
+.login-form .button { margin-top: 2px; }
+.demo-access { margin-top: 23px; padding-top: 15px; border-top: 1px solid var(--line); }
+.demo-access p { font-size: .87rem; color: var(--muted); margin-bottom: 9px; }
+.page-error { padding-block: 14px 0; }
+.payment-section { margin-top: 34px; max-width: 760px; }
+.payment-section h2 { font-size: 1.45rem; letter-spacing: -.03em; }
+.payment-list { margin-top: 14px; }
+.payment-list h3 { font-size: .97rem; }
 
 .hero { position: relative; isolation: isolate; overflow: hidden; background: #12130f; border-bottom: 1px solid #282821; }
 .hero-visual { position: absolute; z-index: -1; inset: 0; max-width: 1800px; margin-inline: auto; background-color: #19150e; background-image: linear-gradient(90deg, #12130f 19%, #16140f82 46%, transparent 73%), linear-gradient(0deg, #11120ffe 0%, #17130b27 39%, #21190715 100%), url("assets/dune-hero.jpg"); background-size: cover, cover, 82% auto; background-position: center, center, right 49%; background-repeat: no-repeat; }
@@ -198,14 +220,19 @@ select.control { appearance: none; padding-right: 36px; background: var(--page) 
 @media (max-width: 850px) {
   .filter-bar { align-items: flex-start; flex-direction: column; }
   .movie-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .login-view { grid-template-columns: minmax(0, 1fr) minmax(370px, 1fr); }
 }
 
 @media (max-width: 620px) {
   .header-layout { grid-template-columns: 1fr auto; gap: 0 8px; padding-top: 11px; }
   .main-nav { grid-row: 2; grid-column: 1 / -1; min-height: 40px; gap: 22px; }
-  .header-tickets { grid-row: 1; grid-column: 2; padding-inline: 10px; min-height: 37px; font-size: .8rem; }
+  .header-actions { grid-row: 1; grid-column: 2; gap: 5px; }
+  .header-actions .button { padding-inline: 7px; min-height: 35px; font-size: .77rem; }
   .brand { font-size: .98rem; gap: 7px; }
   .brand-mark { width: 31px; height: 31px; }
+  .login-view { grid-template-columns: 1fr; min-height: auto; }
+  .login-visual { min-height: 168px; background-position: center, center, 53% 37%; }
+  .login-panel { padding-top: 17px; }
   .hero-visual { background-image: linear-gradient(90deg, #13140ff5, #17140e6b 65%, #1c170a17), linear-gradient(0deg, #12130fff 3%, #16130822 80%), url("assets/dune-hero.jpg"); background-size: cover, cover, auto 100%; background-position: center, center, 32% top; }
   .hero-layout { min-height: 410px; padding-block: 29px 35px; }
   .hero-description { font-size: .94rem; max-width: 290px; }
@@ -214,8 +241,9 @@ select.control { appearance: none; padding-right: 36px; background: var(--page) 
   .search-field { width: 100%; }
   .program { padding-top: 28px; }
   .filter-bar { margin-top: 16px; gap: 10px; }
-  .date-strip { display: grid; width: 100%; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 4px; }
-  .date-button { min-width: 0; min-height: 46px; padding-inline: 3px; font-size: .84rem; }
+  .date-strip { width: 100%; flex-wrap: nowrap; overflow-x: auto; gap: 4px; padding-bottom: 4px; }
+  .date-button { min-width: 57px; flex: none; min-height: 46px; padding-inline: 5px; font-size: .78rem; }
+  .date-button:focus-visible { outline-offset: -3px; }
   .date-button small { font-size: .61rem; }
   .date-button:first-child { padding-inline: 3px; }
   .movie-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
@@ -227,6 +255,11 @@ select.control { appearance: none; padding-right: 36px; background: var(--page) 
   .stat { padding: 9px; }
   .stat dt { font-size: .76rem; }
   .dialog { padding: 17px; }
+}
+
+@media (max-width: 355px) {
+  .header-tickets .icon, #ticket-count { display: none; }
+  .header-layout { padding-inline: 13px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

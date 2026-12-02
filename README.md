@@ -1,10 +1,21 @@
 # Movie Ticketing System
 
-## Cinema Studio — frontend web
+## Cinema Studio — app web
 
-Apri [dist/index.html](dist/index.html) in un browser moderno. Non serve installare dipendenze o configurare MySQL. Per usare un indirizzo HTTP locale, esegui `python -m http.server 8765 --bind 127.0.0.1 --directory dist` dalla cartella del progetto e apri [Cinema Studio](http://127.0.0.1:8765).
+Con Python 3 e MySQL Server 8 installati, esegui dalla cartella del progetto.
 
-Il frontend riprende catalogo, sale e regole di prezzo del progetto. Gli spettacoli iniziali sono dimostrativi e vengono proposti per i sette giorni a partire dalla data corrente. Puoi filtrare gli spettacoli, simulare una prenotazione e rivederla in **I miei biglietti**. In **Gestione demo** trovi la capienza, gli incassi delle prenotazioni del browser e il modulo per inserire spettacoli. Le modifiche sono salvate in `localStorage` per l’indirizzo o il file aperto. I pagamenti sono simulati.
+```powershell
+python -m pip install "mysql-connector-python>=9.2"
+python src/web_server.py --demo
+```
+
+Apri [Cinema Studio](http://127.0.0.1:8765). Scegli **Cliente** e usa Carla o Yara, oppure scegli **Amministratore** e usa Admin. I pulsanti demo compilano le credenziali originali.
+
+La modalità demo avvia un’istanza locale di MySQL sulla porta 3307, isolata dal servizio MySQL esistente. Al primo avvio importa `schema.sql` e `data.sql` in `instance/web-mysql/`. Le date del programma e gli acquisti preesistenti sono quelli del dataset originale. I cambiamenti persistono tra i riavvii. Se `mysqld` non viene trovato automaticamente, imposta `CINEMA_MYSQLD` al percorso del suo eseguibile.
+
+Il cliente può consultare gli spettacoli, prenotare, rivedere i propri acquisti e gestire riferimenti di pagamento dimostrativi. L’amministratore può aggiungere spettacoli, controllare la disponibilità e consultare gli incassi per film. Le prenotazioni usano la stessa transazione MySQL della CLI. L’app non elabora addebiti.
+
+Per collegare un database `cinema_db` già inizializzato, imposta `MYSQL_USER` e `MYSQL_PASSWORD` come indicato sotto e avvia `python src/web_server.py` senza `--demo`. Puoi configurare `MYSQL_HOST`, `MYSQL_PORT` e `MYSQL_DATABASE`. Il server web ascolta su loopback. `--port` cambia la porta web, mentre `--demo-mysql-port` cambia la porta dell’istanza demo.
 
 Locandine da [The Movie Database](https://www.themoviedb.org/) e [Posteritati](https://posteritati.com/film/330/amelie). Il fotogramma di *Dune: Part Two* è ripreso da [Kotaku](https://kotaku.com/dune-part-2-review-1851275251). I font Inter e Barlow Condensed sono distribuiti con licenza SIL Open Font License.
 

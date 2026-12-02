@@ -279,14 +279,15 @@ INSERT INTO Payment_Method (client_id, payment_type, card_number, billing_addres
 VALUES (%s, %s, %s, %s, %s)
 """
 
-def src_mov_screens_query(mov_tit, genre, language, date, time):
-    query = """
+def src_mov_screens_query(mov_tit, genre, language, date, time, *, include_movie_id=False):
+    movie_id = ", s.movie_id" if include_movie_id else ""
+    query = f"""
         SELECT m.title, s.room_id, s.screening_date, s.screening_time, s.movie_language,
                CAST((15 + 5 * t.is_3D + 3 * t.premium_sound) *
                     CASE WHEN m.release_date < DATE_SUB(s.screening_date, INTERVAL 2 YEAR)
                          THEN 0.80 ELSE 1.00 END AS DECIMAL(10,2)) AS ticket_price,
                t.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats,
-               t.is_3D, t.premium_sound
+               t.is_3D, t.premium_sound{movie_id}
         FROM Movies m JOIN Schedule s ON m.movie_id = s.movie_id
         JOIN Theaters t ON s.room_id = t.room_id
         LEFT JOIN Screening_Sales sales
