@@ -124,19 +124,23 @@ def admin_menu(admin):
 
 screen_sched_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       s.movie_language, s.tickets_sold
+       s.movie_language, COALESCE(sales.tickets_sold, 0) AS tickets_sold
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
+LEFT JOIN Screening_Sales sales USING (room_id, screening_date, screening_time)
 ORDER BY s.screening_date, s.screening_time, s.room_id;
 """
 
 remain_cap_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       t.max_capacity, s.tickets_sold,
-       t.max_capacity - s.tickets_sold AS remaining_capacity
+       t.max_capacity, COALESCE(sales.tickets_sold, 0) AS tickets_sold,
+       t.max_capacity - COALESCE(sales.tickets_sold, 0) AS remaining_capacity
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
 JOIN Theaters t ON t.room_id = s.room_id
+LEFT JOIN Screening_Sales sales
+  ON sales.room_id = s.room_id AND sales.screening_date = s.screening_date
+ AND sales.screening_time = s.screening_time
 ORDER BY s.screening_date, s.screening_time, s.room_id;
 """
 

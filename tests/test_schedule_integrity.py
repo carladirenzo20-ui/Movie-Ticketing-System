@@ -20,7 +20,7 @@ class ScheduleIntegrityTests(MySQLTests):
         with self.assertRaisesRegex(BookingError, "Not enough seats: 0 remaining"):
             book_tickets(self.db, 1, 99, "2026-11-25", "21:00:00", 1, 1)
         self.assertEqual(self.query("""
-            SELECT tickets_sold FROM Schedule
+            SELECT tickets_sold FROM Screening_Sales
             WHERE room_id = 99 AND screening_date = '2026-11-25'
         """), [(9,)])
         self.assertEqual(self.query("SELECT COUNT(*) FROM Ticket_Purchase"), [(8,)])

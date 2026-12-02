@@ -10,35 +10,23 @@ class RecordIntegrityTests(MySQLTests):
         self.assertEqual(error.exception.errno, errno)
         self.db.rollback()
 
-    def test_movie_requires_description_and_primary_genre(self):
-        updates = [
-            ("description", None, 1048),
-            ("description", " \t ", 3819),
-            ("primary_genre", None, 1048),
-            ("primary_genre", " \t ", 3819),
-        ]
-        for column, value, errno in updates:
-            with self.subTest(column=column, value=value):
-                self.assert_rejected(f"UPDATE Movies SET {column} = %s WHERE movie_id = 1",
+    def test_movie_requires_description_and_has_distinct_genres(self):
+        for value, errno in ((None, 1048), (" \t ", 3819)):
+            with self.subTest(value=value):
+                self.assert_rejected("UPDATE Movies SET description = %s WHERE movie_id = 1",
                                      (value,), errno)
 
         genres = "SELECT genre FROM Movie_Genres WHERE movie_id = 1 ORDER BY genre"
         self.assertEqual(self.query(genres), [("Science Fiction",), ("Thriller",)])
-        self.query("DELETE FROM Movie_Additional_Genres WHERE movie_id = 1")
-        self.assertEqual(self.query(genres), [("Science Fiction",)])
+        self.assert_rejected("INSERT INTO Movie_Genres VALUES (1, %s)", ("Thriller",), 1062)
+        self.assert_rejected("INSERT INTO Movie_Genres VALUES (1, %s)", (" \t ",), 3819)
+        self.query("DELETE FROM Movie_Genres WHERE movie_id = 1 AND genre = 'Science Fiction'")
+        self.assertEqual(self.query(genres), [("Thriller",)])
 
-    def test_purchase_identifies_method_or_records_cash(self):
-        updates = [
-            ("UPDATE Ticket_Purchase SET p_method_id = NULL WHERE purchase_id = 1", 3819),
-            ("UPDATE Ticket_Purchase SET p_method_id = 3 WHERE purchase_id = 1", 1452),
-            ("UPDATE Ticket_Purchase SET payment_type = 'PayPal' WHERE purchase_id = 1", 1452),
-            ("UPDATE Ticket_Purchase SET payment_type = 'Credit Card' WHERE purchase_id = 7", 3819),
-        ]
-        for sql, errno in updates:
-            with self.subTest(sql=sql):
-                self.assert_rejected(sql, (), errno)
-
-        self.assertEqual(self.query("""
-            SELECT purchase_id, payment_type
-            FROM Ticket_Purchase WHERE p_method_id IS NULL
-        """), [(7, "Cash")])
+    def test_purchase_method_is_optional_and_belongs_to_client(self):
+        update = "UPDATE Ticket_Purchase SET p_method_id = %s WHERE purchase_id = 1"
+        for method_id in (3, 99999):
+            with self.subTest(method_id=method_id):
+                self.assert_rejected(update, (method_id,), 1452)
+        self.assertEqual(self.query(update, (None,)), 1)
+        self.assertEqual(self.query(update, (2,)), 1)

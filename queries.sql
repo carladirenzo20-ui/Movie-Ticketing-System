@@ -1,5 +1,4 @@
--- Part 4: five queries. This entire file runs in the MySQL client.
-USE cinema_db;
+-- Part 4: five queries. Run this file in the selected cinema database.
 
 -- QUERY 1: Search screenings by movie title (joins, filtering and ordering).
 SET @title = 'Inception';
@@ -12,15 +11,19 @@ ORDER BY S.screening_date ASC, S.screening_time ASC;
 
 -- QUERY 2: Parameterized purchase history, also executed by Client.prev_purch.
 -- Connector/Python template used in src/client.py (named parameter i):
--- SELECT tot_amount, ticket_sold, payment_type, screening_date, screening_time
--- FROM Ticket_Purchase WHERE client_id = %(i)s
--- ORDER BY screening_date DESC, screening_time DESC
+-- SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, 'Cash') AS payment_type,
+--        p.screening_date, p.screening_time
+-- FROM Ticket_Purchase p LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
+-- WHERE p.client_id = %(i)s
+-- ORDER BY p.screening_date DESC, p.screening_time DESC
 -- The same query uses a native MySQL parameter below so this file is executable.
 SET @client_id = 1;
 PREPARE purchase_history FROM
-    'SELECT tot_amount, ticket_sold, payment_type, screening_date, screening_time
-     FROM Ticket_Purchase WHERE client_id = ?
-     ORDER BY screening_date DESC, screening_time DESC';
+    'SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, ''Cash'') AS payment_type,
+            p.screening_date, p.screening_time
+     FROM Ticket_Purchase p LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
+     WHERE p.client_id = ?
+     ORDER BY p.screening_date DESC, p.screening_time DESC';
 EXECUTE purchase_history USING @client_id;
 DEALLOCATE PREPARE purchase_history;
 
@@ -39,10 +42,13 @@ ORDER BY revenue DESC;
 
 -- QUERY 4: Remaining seats for upcoming screenings.
 SELECT M.title, S.screening_date, S.screening_time, T.room_id, T.max_capacity,
-       T.max_capacity - S.tickets_sold AS available_seats
+       T.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats
 FROM Schedule S
 JOIN Movies M ON S.movie_id = M.movie_id
 JOIN Theaters T ON S.room_id = T.room_id
+LEFT JOIN Screening_Sales sales
+  ON sales.room_id = S.room_id AND sales.screening_date = S.screening_date
+ AND sales.screening_time = S.screening_time
 WHERE S.screening_date >= CURRENT_DATE()
 ORDER BY available_seats ASC, S.screening_date ASC, S.screening_time ASC;
 

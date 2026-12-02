@@ -88,49 +88,49 @@ class Parts67Tests(MySQLTests):
 
     def state(self):
         return self.query("""
-            SELECT s.tickets_sold, COUNT(p.purchase_id), COALESCE(SUM(p.ticket_sold), 0)
-            FROM Schedule s LEFT JOIN Ticket_Purchase p
-              ON p.room_id = s.room_id AND p.screening_date = s.screening_date
-             AND p.screening_time = s.screening_time
-            WHERE s.room_id = 99 AND s.screening_date = '2026-11-25'
-              AND s.screening_time = '21:00:00'
-            GROUP BY s.tickets_sold
+            SELECT COUNT(*), COALESCE(SUM(ticket_sold), 0)
+            FROM Ticket_Purchase
+            WHERE room_id = 99 AND screening_date = '2026-11-25'
+              AND screening_time = '21:00:00'
         """)[0]
 
     def test_successful_booking(self):
         purchase_id, total = self.purchase()
         self.assertGreater(purchase_id, 8)
         self.assertEqual(total, Decimal("16.00"))
-        self.assertEqual(self.state(), (10, 2, 10))
+        self.assertEqual(self.state(), (2, 10))
 
     def test_invalid_payment(self):
         for payment in (99999, 3):  # nonexistent, then owned by client 2
             with self.subTest(payment=payment):
                 with self.assertRaisesRegex(BookingError, "Invalid payment"):
                     self.purchase(payment=payment)
-                self.assertEqual(self.state(), (9, 1, 9))
+                self.assertEqual(self.state(), (1, 9))
 
     def test_too_many_or_nonpositive_tickets(self):
         for quantity in (2, 0, -1):
             with self.subTest(quantity=quantity):
                 with self.assertRaises(BookingError):
                     self.purchase(quantity=quantity)
-                self.assertEqual(self.state(), (9, 1, 9))
+                self.assertEqual(self.state(), (1, 9))
 
     def test_unknown_screening(self):
         with self.assertRaisesRegex(BookingError, "Screening not found"):
             book_tickets(self.db, 1, 99999, "2026-11-25", "21:00:00", 1, 1)
-        self.assertEqual(self.state(), (9, 1, 9))
+        self.assertEqual(self.state(), (1, 9))
 
     def test_rollback_after_purchase_insert(self):
-        # Test-only trigger makes the UPDATE fail after the INSERT has succeeded.
-        self.query("""
-            CREATE TRIGGER fail_sold_update BEFORE UPDATE ON Schedule
-            FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Test failure'
-        """)
-        with self.assertRaisesRegex(mysql.connector.Error, "Test failure"):
+        def fail_commit():
+            with self.db.cursor() as cursor:
+                cursor.execute("SELECT COUNT(*) FROM Ticket_Purchase")
+                self.assertEqual(cursor.fetchone(), (9,))
+            raise mysql.connector.DatabaseError("Test failure")
+
+        with patch.object(self.db, "commit", side_effect=fail_commit), \
+                self.assertRaisesRegex(mysql.connector.Error, "Test failure"):
             self.purchase()
-        self.assertEqual(self.state(), (9, 1, 9))
+        self.assertFalse(self.db.in_transaction)
+        self.assertEqual(self.state(), (1, 9))
         self.assertEqual(self.query("SELECT COUNT(*) FROM Ticket_Purchase")[0][0], 8)
 
     def test_concurrent_last_seat(self):
@@ -160,7 +160,7 @@ class Parts67Tests(MySQLTests):
             second = pool.submit(buyer, 2, 3)
             results = [first.result(timeout=20), second.result(timeout=20)]
         self.assertCountEqual(results, ["success", "sold out"])
-        self.assertEqual(self.state(), (10, 2, 10))
+        self.assertEqual(self.state(), (2, 10))
         self.assertEqual(self.query("SELECT COUNT(*) FROM Ticket_Purchase")[0][0], 9)
 
     def test_pricing_and_multiple_tickets(self):
@@ -232,7 +232,19 @@ class Parts67Tests(MySQLTests):
             with redirect_stdout(output):
                 client_menu(Client(client_id, self.db))
         self.assertIn("confirmed: 1 ticket(s), EUR 16.00", output.getvalue())
-        self.assertEqual(self.state(), (10, 2, 10))
+        self.assertEqual(self.state(), (2, 10))
+
+    def test_cash_booking_without_registered_method(self):
+        client = Client(6, self.db)
+        with patch("builtins.input", side_effect=[
+                "99", "2026-11-25", "21:00", "1", ""]), redirect_stdout(StringIO()):
+            client.buy_tickets()
+            history = client.prev_purch()
+        self.assertEqual([row[2] for row in history], ["Cash", "Cash"])
+        self.assertEqual(self.query(
+            "SELECT p_method_id FROM Ticket_Purchase WHERE client_id = 6 ORDER BY purchase_id"
+        ), [(None,), (None,)])
+        self.assertEqual(self.state(), (2, 10))
 
 
 if __name__ == "__main__":

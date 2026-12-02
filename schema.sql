@@ -1,6 +1,4 @@
--- Part 2: run once against an empty cinema_db. Existing data is never dropped.
-CREATE DATABASE IF NOT EXISTS cinema_db;
-USE cinema_db;
+-- Part 2: select an empty database before running this file.
 
 -- 1) Users
 CREATE TABLE Users (
@@ -14,7 +12,7 @@ CREATE TABLE Users (
     CHECK (account_role IN ('client', 'admin')),
     CHECK (account_role <> 'client' OR REGEXP_LIKE(address, '[^[:space:]]') IS TRUE)
 ) ENGINE=InnoDB;
-ì
+
 -- 2) Client (ISA from Users)
 CREATE TABLE Client (
     user_id INT PRIMARY KEY,
@@ -29,7 +27,7 @@ CREATE TABLE Administrator (
     FOREIGN KEY (user_id, account_role) REFERENCES Users(user_id, account_role)
 ) ENGINE=InnoDB;
 
--- 4) Payment methods; the composite key validates owner and type on purchases
+-- 4) Payment methods; the composite key validates ownership on purchases
 CREATE TABLE Payment_Method (
     p_method_id INT NOT NULL AUTO_INCREMENT,
     client_id INT NOT NULL,
@@ -38,7 +36,7 @@ CREATE TABLE Payment_Method (
     billing_address VARCHAR(100),
     expiring_date DATE NOT NULL,
     PRIMARY KEY (p_method_id),
-    UNIQUE (p_method_id, client_id, payment_type),
+    UNIQUE (p_method_id, client_id),
     FOREIGN KEY (client_id) REFERENCES Client(user_id) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
@@ -61,25 +59,18 @@ CREATE TABLE Movies (
     running_time INT NOT NULL,
     description TEXT NOT NULL,
     original_language VARCHAR(100) NOT NULL,
-    primary_genre VARCHAR(100) NOT NULL,
     CHECK (running_time > 0),
-    CHECK (REGEXP_LIKE(description, '[^[:space:]]')),
-    CHECK (REGEXP_LIKE(primary_genre, '[^[:space:]]'))
+    CHECK (REGEXP_LIKE(description, '[^[:space:]]'))
 ) ENGINE=InnoDB;
 
--- 7) Each movie has a required primary genre and can have additional genres.
-CREATE TABLE Movie_Additional_Genres (
+-- 7) The ER's multivalued genre attribute has one row per movie and genre.
+CREATE TABLE Movie_Genres (
     movie_id INT NOT NULL,
     genre VARCHAR(100) NOT NULL,
     PRIMARY KEY (movie_id, genre),
     FOREIGN KEY (movie_id) REFERENCES Movies(movie_id) ON DELETE CASCADE,
     CHECK (REGEXP_LIKE(genre, '[^[:space:]]'))
 ) ENGINE=InnoDB;
-
-CREATE VIEW Movie_Genres AS
-SELECT movie_id, primary_genre AS genre FROM Movies
-UNION
-SELECT movie_id, genre FROM Movie_Additional_Genres;
 
 -- 8) Movie Available Languages
 CREATE TABLE Movie_Languages (
@@ -89,22 +80,19 @@ CREATE TABLE Movie_Languages (
     FOREIGN KEY (movie_id) REFERENCES Movies(movie_id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- 9) Schedule
+-- 9) The screening key identifies a show within a theater.
+-- movie_id and movie_language implement the shown relationship and its language.
 CREATE TABLE Schedule (
     room_id INT NOT NULL,
     screening_date DATE NOT NULL,
     screening_time TIME NOT NULL,
     movie_language VARCHAR(100) NOT NULL,
     movie_id INT NOT NULL,
-    tickets_sold INT NOT NULL DEFAULT 0,
 
     PRIMARY KEY (room_id, screening_date, screening_time),
 
     FOREIGN KEY (room_id) REFERENCES Theaters(room_id) ON DELETE RESTRICT,
-    FOREIGN KEY (movie_id) REFERENCES Movies(movie_id) ON DELETE RESTRICT,
-    FOREIGN KEY (movie_id, movie_language) REFERENCES Movie_Languages(movie_id, available_language) ON DELETE RESTRICT,
-    
-    CHECK (tickets_sold >= 0)
+    FOREIGN KEY (movie_id, movie_language) REFERENCES Movie_Languages(movie_id, available_language) ON DELETE RESTRICT
 ) ENGINE=InnoDB;
 
 -- 10) Purchases; referenced payment methods cannot be deleted
@@ -112,7 +100,6 @@ CREATE TABLE Ticket_Purchase (
     purchase_id INT AUTO_INCREMENT PRIMARY KEY,
     tot_amount DECIMAL(10,2) NOT NULL,
     ticket_sold INT NOT NULL,
-    payment_type VARCHAR(50) NOT NULL,
     client_id INT NOT NULL,
     room_id INT NOT NULL,
     screening_date DATE NOT NULL,
@@ -121,13 +108,18 @@ CREATE TABLE Ticket_Purchase (
 
     FOREIGN KEY (client_id) REFERENCES Client(user_id) ON DELETE RESTRICT,
     FOREIGN KEY (room_id, screening_date, screening_time) REFERENCES Schedule(room_id, screening_date, screening_time) ON DELETE RESTRICT,
-    FOREIGN KEY (p_method_id, client_id, payment_type)
-        REFERENCES Payment_Method(p_method_id, client_id, payment_type),
+    FOREIGN KEY (p_method_id, client_id)
+        REFERENCES Payment_Method(p_method_id, client_id) ON DELETE RESTRICT,
 
     CHECK (ticket_sold > 0),
-    CHECK (tot_amount >= 0),
-    CHECK (p_method_id IS NOT NULL OR payment_type = 'Cash')
+    CHECK (tot_amount >= 0)
 ) ENGINE=InnoDB;
+
+-- Sales are derived from purchases. Screenings without purchases have no row here.
+CREATE VIEW Screening_Sales AS
+SELECT room_id, screening_date, screening_time, SUM(ticket_sold) AS tickets_sold
+FROM Ticket_Purchase
+GROUP BY room_id, screening_date, screening_time;
 
 -- Useful indexes
 CREATE INDEX idx_movies_title ON Movies(title);

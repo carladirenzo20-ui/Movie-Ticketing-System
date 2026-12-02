@@ -7,12 +7,12 @@ class BookingError(ValueError):
 
 def book_tickets(db, client_id, room_id, screening_date, screening_time,
                  quantity, payment_method_id):
-    """Return (purchase_id, total). The connection must have no open transaction."""
+    """Return (purchase_id, total). Pass None for cash and use an idle connection."""
     if type(quantity) is not int or quantity <= 0:
         raise BookingError("The number of tickets must be a positive integer.")
 
     # Keep the transaction short: collect all user input before calling this function.
-    db.start_transaction()
+    db.start_transaction(isolation_level="READ COMMITTED")
     cursor = None
     try:
         cursor = db.cursor(dictionary=True, buffered=True)
@@ -24,57 +24,57 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
         if theater is None:
             raise BookingError("Screening not found.")
 
-        # Only one buyer at a time can check and change this screening's sold count.
+        # Serialize bookings for this screening before reading its committed sales.
         cursor.execute("""
-            SELECT tickets_sold, movie_id
+            SELECT 1
             FROM Schedule
             WHERE room_id = %s AND screening_date = %s AND screening_time = %s
             FOR UPDATE
         """, screening_key)
-        screening = cursor.fetchone()
-        if screening is None:
+        if cursor.fetchone() is None:
             raise BookingError("Screening not found.")
 
         cursor.execute("""
             SELECT (15 + 5 * t.is_3D + 3 * t.premium_sound) *
-                   CASE WHEN m.release_date < DATE_SUB(%s, INTERVAL 2 YEAR)
-                        THEN 0.80 ELSE 1.00 END AS ticket_price
-            FROM Theaters t CROSS JOIN Movies m
-            WHERE t.room_id = %s AND m.movie_id = %s
-        """, (screening_date, room_id, screening["movie_id"]))
+                   CASE WHEN m.release_date < DATE_SUB(s.screening_date, INTERVAL 2 YEAR)
+                        THEN 0.80 ELSE 1.00 END AS ticket_price,
+                   COALESCE(sales.tickets_sold, 0) AS tickets_sold
+            FROM Schedule s
+            JOIN Theaters t ON t.room_id = s.room_id
+            JOIN Movies m ON m.movie_id = s.movie_id
+            LEFT JOIN Screening_Sales sales
+              ON sales.room_id = s.room_id AND sales.screening_date = s.screening_date
+             AND sales.screening_time = s.screening_time
+            WHERE s.room_id = %s AND s.screening_date = %s AND s.screening_time = %s
+        """, screening_key)
         details = cursor.fetchone()
-        available = theater["max_capacity"] - screening["tickets_sold"]
+        available = theater["max_capacity"] - details["tickets_sold"]
         if quantity > available:
             raise BookingError(f"Not enough seats: {available} remaining.")
 
-        # A client can only pay with one of their own registered methods.
-        cursor.execute("""
-            SELECT payment_type
-            FROM Payment_Method
-            WHERE p_method_id = %s AND client_id = %s
-        """, (payment_method_id, client_id))
-        payment = cursor.fetchone()
-        if payment is None:
-            raise BookingError("Invalid payment method for this client.")
+        # A registered method must belong to the buyer.
+        if payment_method_id is not None:
+            cursor.execute("""
+                SELECT p_method_id
+                FROM Payment_Method
+                WHERE p_method_id = %s AND client_id = %s
+                FOR SHARE
+            """, (payment_method_id, client_id))
+            if cursor.fetchone() is None:
+                raise BookingError("Invalid payment method for this client.")
 
         total = (details["ticket_price"] * quantity).quantize(Decimal("0.01"))
         cursor.execute("""
             INSERT INTO Ticket_Purchase
-                (tot_amount, ticket_sold, payment_type, client_id,
+                (tot_amount, ticket_sold, client_id,
                  room_id, screening_date, screening_time, p_method_id)
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-        """, (total, quantity, payment["payment_type"], client_id,
-              *screening_key, payment_method_id))
+            VALUES (%s, %s, %s, %s, %s, %s, %s)
+        """, (total, quantity, client_id, *screening_key, payment_method_id))
         purchase_id = cursor.lastrowid
 
-        cursor.execute("""
-            UPDATE Schedule SET tickets_sold = tickets_sold + %s
-            WHERE room_id = %s AND screening_date = %s AND screening_time = %s
-        """, (quantity, *screening_key))
         db.commit()
         return purchase_id, total
     except Exception:
-        # This also removes the purchase if the subsequent UPDATE fails.
         db.rollback()
         raise
     finally:
@@ -135,18 +135,15 @@ class Client:
             self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(
-                "SELECT p_method_id, payment_type FROM Payment_Method WHERE client_id = %s",
+                "SELECT p_method_id, payment_type FROM Payment_Method "
+                "WHERE client_id = %s ORDER BY p_method_id",
                 (self.id,),
             )
-            methods = cursor.fetchall()
-            if not methods:
-                self.connector.rollback()
-                print("Register a payment method before buying tickets.")
-                return
-            for method_id, payment_type in methods:
+            for method_id, payment_type in cursor.fetchall():
                 print(f"{method_id}: {payment_type}")
-            payment_method_id = int(input("Payment method ID: "))
             self.connector.rollback()
+            payment_input = input("Payment method ID (Enter for cash): ").strip()
+            payment_method_id = int(payment_input) if payment_input else None
             purchase_id, total = book_tickets(
                 self.connector, self.id, room_id, screening_date,
                 screening_time, quantity, payment_method_id,
@@ -260,10 +257,12 @@ def client_menu(client):
             print("Choose a number from 1 to 5.")
 
 prev_purch_query = """
-SELECT tot_amount, ticket_sold, payment_type, screening_date, screening_time
-FROM Ticket_Purchase
-WHERE client_id = %(i)s
-ORDER BY screening_date DESC, screening_time DESC
+SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, 'Cash') AS payment_type,
+       p.screening_date, p.screening_time
+FROM Ticket_Purchase p
+LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
+WHERE p.client_id = %(i)s
+ORDER BY p.screening_date DESC, p.screening_time DESC
 """
 
 view_pay_met_query = """
@@ -286,9 +285,13 @@ def src_mov_screens_query(mov_tit, genre, language, date, time):
                CAST((15 + 5 * t.is_3D + 3 * t.premium_sound) *
                     CASE WHEN m.release_date < DATE_SUB(s.screening_date, INTERVAL 2 YEAR)
                          THEN 0.80 ELSE 1.00 END AS DECIMAL(10,2)) AS ticket_price,
-               t.max_capacity - s.tickets_sold AS available_seats, t.is_3D, t.premium_sound
+               t.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats,
+               t.is_3D, t.premium_sound
         FROM Movies m JOIN Schedule s ON m.movie_id = s.movie_id
         JOIN Theaters t ON s.room_id = t.room_id
+        LEFT JOIN Screening_Sales sales
+          ON sales.room_id = s.room_id AND sales.screening_date = s.screening_date
+         AND sales.screening_time = s.screening_time
         WHERE 1 = 1
     """
     if mov_tit:
