@@ -6,9 +6,9 @@ A cinema ticketing system built with **Python** and **MySQL**.
 | --- | --- |
 | Search screenings, buy tickets, view purchase history, and manage payment methods. | Schedule screenings, check available seats, and view revenue by movie. |
 
-[Setup](#setup) · [Database design](#er-model-and-assumptions) · [Analytics](#sql-queries-and-analytics) · [Booking and tests](#booking-transaction) · [Contributions](#group-contributions)
+[1. Setup](#1-setup) · [2. Database design](#2-er-model-and-assumptions) · [3. Analytics](#3-sql-queries-and-analytics) · [4. Booking and tests](#4-booking-transaction) · [5. Contributions](#5-group-contributions)
 
-## Setup
+## 1. Setup
 
 ### 1. Install the Python dependency
 
@@ -60,7 +60,7 @@ The connection uses `localhost:3306` and `cinema_db` by default. To use a differ
 
 These are synthetic accounts. The demo passwords are literal and case-sensitive. The role comes from MySQL after login.
 
-## ER model and assumptions
+## 2. ER model and assumptions
 
 The conceptual model is in [ER_diagram.pdf](ER_diagram.pdf). The SQL schema implements `Users` with `Client` and `Administrator` subtypes. Each account has one role and a unique email, and each client has an address.
 
@@ -71,13 +71,13 @@ The conceptual model is in [ER_diagram.pdf](ER_diagram.pdf). The SQL schema impl
 - The ER allows purchases without a registered payment method. A null method ID represents cash. A registered method must belong to the buyer. A method linked to a previous purchase cannot be deleted.
 - The price starts at EUR 15, with EUR 5 for 3D and EUR 3 for enhanced sound. The full price gets a 20% discount if the film was released more than two years before the screening. The order total is stored with the purchase.
 
-## SQL queries and analytics
+## 3. SQL queries and analytics
 
 `queries.sql` demonstrates screening search, parameterized purchase history, revenue by movie, remaining seats from a selected date, and clients who bought more than one ticket. The date filter uses the fixed sample dates so the query works whenever the project is demonstrated.
 
 Administrator menu option 4 runs the revenue query. It joins movies, screenings and purchases, then uses `COUNT` and `SUM` to report purchases and revenue per film, including films with zero sales. With the original sample data, Dune: Part Two shows one purchase and EUR 144.00, and the total revenue across all films is EUR 339.20.
 
-## Booking transaction
+## 4. Booking transaction
 
 Python collects the screening, quantity and payment choice before opening a MySQL transaction.
 
@@ -110,7 +110,7 @@ The following checks were run on MySQL 8.0.46 with isolated sample databases.
 | Two connections competing for the last seat | One purchase succeeded and one was rejected. The screening ended with 10 tickets sold, 0 seats available, and exactly two purchase rows, including the original sample purchase. |
 | Revenue by movie | The administrator report matched the sample purchases and included films with zero revenue. |
 
-## Group contributions
+## 5. Group contributions
 
 | Group member | Assignment steps | Contribution |
 | --- | --- | --- |
@@ -118,4 +118,4 @@ The following checks were run on MySQL 8.0.46 with isolated sample databases.
 | Carla Direnzo | **2–4** (shared with Yara) | Translated the ER model into the relational schema, prepared the synthetic dataset, wrote the five SQL queries, and reviewed the final SQL files with Yara. |
 | Yara Messina | **2–4** (shared with Carla) | Worked with Carla on the relational schema, synthetic dataset, five SQL queries, and final review of the schema, data, and queries. |
 | Alessandro Vertunni | **4–5** | Contributed SQL queries and built the Python command-line application, including login and the client and administrator menus. |
-| Simone Prezioso | **1, 6–7** | Revised the ER diagram and aligned the implementation with it, implemented the booking transaction, verified concurrent booking, and integrated the administrator revenue report. |
+| Simone Prezioso | **6–7** | Implemented the booking transaction, verified concurrent booking, and integrated the administrator revenue report. |
