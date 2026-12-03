@@ -22,3 +22,7 @@ def main():
         print("\nGoodbye.")
     finally:
         db.close()
+
+
+if __name__ == "__main__":
+    main()

@@ -49,11 +49,11 @@ INSERT INTO Movies (movie_id, title, release_date, running_time, description, or
 -- 7) Movie genres
 INSERT INTO Movie_Genres (movie_id, genre) VALUES
 (1, 'Science Fiction'), (1, 'Thriller'),
-(2, 'Sci-Fi'), (2, 'Adventure'),
+(2, 'Science Fiction'), (2, 'Adventure'),
 (3, 'Thriller'), (3, 'Drama'),
 (4, 'Comedy'), (4, 'Romance'),
 (5, 'Science Fiction'), (5, 'Drama'),
-(7, 'Sci-Fi'), (7, 'Adventure'),
+(7, 'Science Fiction'), (7, 'Adventure'),
 (8, 'Biography'), (8, 'Drama'),
 (9, 'Drama');
 

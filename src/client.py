@@ -36,7 +36,7 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
 
         cursor.execute("""
             SELECT (15 + 5 * t.is_3D + 3 * t.premium_sound) *
-                   CASE WHEN m.release_date < DATE_SUB(s.screening_date, INTERVAL 2 YEAR)
+                   CASE WHEN s.screening_date > DATE_ADD(m.release_date, INTERVAL 2 YEAR)
                         THEN 0.80 ELSE 1.00 END AS ticket_price,
                    COALESCE(sales.tickets_sold, 0) AS tickets_sold
             FROM Schedule s
@@ -103,9 +103,9 @@ class Client:
             date = input("Date (YYYY-MM-DD): ").strip()
             time = input("Time (HH:MM): ").strip()
             if date:
-                date = datetime.strptime(date.replace("-", ""), "%Y%m%d").date()
+                date = datetime.strptime(date, "%Y-%m-%d").date()
             if time:
-                time = datetime.strptime(time.replace(":", ""), "%H%M").time()
+                time = datetime.strptime(time, "%H:%M").time()
             self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(src_mov_screens_query(title, genre, language, date, time),
@@ -283,7 +283,7 @@ def src_mov_screens_query(mov_tit, genre, language, date, time):
     query = """
         SELECT m.title, s.room_id, s.screening_date, s.screening_time, s.movie_language,
                CAST((15 + 5 * t.is_3D + 3 * t.premium_sound) *
-                    CASE WHEN m.release_date < DATE_SUB(s.screening_date, INTERVAL 2 YEAR)
+                    CASE WHEN s.screening_date > DATE_ADD(m.release_date, INTERVAL 2 YEAR)
                          THEN 0.80 ELSE 1.00 END AS DECIMAL(10,2)) AS ticket_price,
                t.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats,
                t.is_3D, t.premium_sound
@@ -297,7 +297,20 @@ def src_mov_screens_query(mov_tit, genre, language, date, time):
     if mov_tit:
         query += " AND m.title LIKE CONCAT('%', %(t)s, '%')"
     if genre:
-        query += " AND EXISTS (SELECT 1 FROM Movie_Genres g WHERE g.movie_id = m.movie_id AND g.genre = %(g)s)"
+        query += """
+            AND EXISTS (
+                SELECT 1
+                FROM Movie_Genres g
+                WHERE g.movie_id = m.movie_id
+                  AND (
+                      g.genre = %(g)s
+                      OR (
+                          g.genre IN ('Science Fiction', 'Sci-Fi')
+                          AND %(g)s IN ('Science Fiction', 'Sci-Fi')
+                      )
+                  )
+            )
+        """
     if language:
         query += " AND s.movie_language = %(l)s"
     if date:
