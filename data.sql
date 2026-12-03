@@ -3,15 +3,15 @@
 
 -- 1) Users
 INSERT INTO Users (user_id, email, password, address, name, account_role) VALUES
-(1, 'carla.direnzo@email.it', 'hash_pwd_1', 'Via Roma 10, Roma', 'Carla Direnzo', 'client'),
-(2, 'yara.messina@email.it', 'hash_pwd_2', 'Corso Italia 22, Milano', 'Yara Messina', 'client'),
-(3, 'alessandro.vertunni@email.it', 'hash_pwd_3', 'Via Etnea 45, Catania', 'Alessandro Vertunni', 'client'),
-(4, 'gabriele.agosta@email.it', 'hash_pwd_4', 'Via Toledo 12, Napoli', 'Gabriele Agosta', 'client'),
-(5, 'eleonora.raimondo@email.it', 'hash_pwd_5', 'Via Zamboni 5, Bologna', 'Eleonora Raimondo', 'client'),
-(6, 'lorenzo.pazienza@email.it', 'hash_pwd_6', 'Via Po 8, Torino', 'Lorenzo Pazienza', 'client'),
-(7, 'franco.moreno@email.it', 'hash_pwd_7', 'Via Dante 15, Firenze', 'Franco Moreno', 'client'),
-(8, 'carlo.soprano@email.it', 'hash_pwd_8', 'Via Toledo 20, Roma', 'Carlo Soprano', 'client'),
-(99, 'admin@cinema.it', 'hash_pwd_admin', 'Cinema Headquarters', 'Cinema Administrator', 'admin');
+(1, 'carla.direnzo@email.it', 'Girasole84', 'Via Roma 10, Roma', 'Carla Direnzo', 'client'),
+(2, 'yara.messina@email.it', 'Mareblu27', 'Corso Italia 22, Milano', 'Yara Messina', 'client'),
+(3, 'alessandro.vertunni@email.it', 'Etna4Ever', 'Via Etnea 45, Catania', 'Alessandro Vertunni', 'client'),
+(4, 'gabriele.agosta@email.it', 'Pizzafritta12', 'Via Toledo 12, Napoli', 'Gabriele Agosta', 'client'),
+(5, 'eleonora.raimondo@email.it', 'Torri2Bo', 'Via Zamboni 5, Bologna', 'Eleonora Raimondo', 'client'),
+(6, 'lorenzo.pazienza@email.it', 'Mole1863', 'Via Po 8, Torino', 'Lorenzo Pazienza', 'client'),
+(7, 'franco.moreno@email.it', 'Ponte_Vecchio', 'Via Dante 15, Firenze', 'Franco Moreno', 'client'),
+(8, 'carlo.soprano@email.it', 'Trastevere9', 'Via Toledo 20, Roma', 'Carlo Soprano', 'client'),
+(99, 'admin@cinema.it', 'Sala99Admin!', 'Cinema Headquarters', 'Cinema Administrator', 'admin');
 
 -- 2) Clients
 INSERT INTO Client (user_id) VALUES (1), (2), (3), (4), (5), (6), (7), (8);
@@ -22,7 +22,7 @@ INSERT INTO Administrator (user_id) VALUES (99);
 -- 4) Payment Methods
 INSERT INTO Payment_Method (p_method_id, client_id, payment_type, card_number, billing_address, expiring_date) VALUES
 (1, 1, 'Credit Card', '4532-XXXX-XXXX-1111', 'Via Roma 10, Roma', '2028-12-31'),
-(2, 1, 'PayPal', 'carla.paypal@email.it', 'Via Roma 10, Roma', '2029-01-31'), 
+(2, 1, 'PayPal', 'carla.paypal@email.it', 'Via Roma 10, Roma', '2029-01-31'),
 (3, 2, 'Credit Card', '5412-XXXX-XXXX-2222', 'Corso Italia 22, Milano', '2027-06-30'),
 (4, 3, 'Apple Pay', '3782-XXXX-XXXX-3333', 'Via Etnea 45, Catania', '2029-01-31'),
 (5, 4, 'Credit Card', '4000-XXXX-XXXX-4444', 'Via Toledo 12, Napoli', '2026-11-30'),
@@ -44,7 +44,7 @@ INSERT INTO Movies (movie_id, title, release_date, running_time, description, or
 (5, 'Interstellar', '2014-11-06', 169, 'A journey through a wormhole.', 'English'),
 (7, 'Dune: Part Two', '2024-03-01', 166, 'Paul Atreides unites with the Fremen.', 'English'),
 (8, 'Oppenheimer', '2023-07-21', 180, 'The story of J. Robert Oppenheimer.', 'English'),
-(9, 'The Last Lantern', '2026-10-01', 100, 'A synthetic recent-film fixture for undiscounted pricing.', 'English');
+(9, 'The Last Lantern', '2026-10-01', 100, 'A lighthouse keeper searches for her missing brother along a stormy coast.', 'English');
 
 -- 7) Movie genres
 INSERT INTO Movie_Genres (movie_id, genre) VALUES

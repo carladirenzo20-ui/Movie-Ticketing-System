@@ -42,7 +42,7 @@ JOIN Theaters T ON S.room_id = T.room_id
 LEFT JOIN Screening_Sales sales
   ON sales.room_id = S.room_id AND sales.screening_date = S.screening_date
  AND sales.screening_time = S.screening_time
-WHERE S.screening_date >= '2026-11-15'
+WHERE S.screening_date >= '2026-11-19'
 ORDER BY available_seats ASC, S.screening_date ASC, S.screening_time ASC;
 
 -- QUERY 5: Clients who purchased more than one ticket (GROUP BY and HAVING).

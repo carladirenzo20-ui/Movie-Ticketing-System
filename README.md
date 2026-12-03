@@ -39,9 +39,9 @@ The connection uses `localhost:3306` and `cinema_db` by default. To use a differ
 
 | Demo role | Email | Password |
 | --- | --- | --- |
-| Client | `carla.direnzo@email.it` | `hash_pwd_1` |
-| Client | `yara.messina@email.it` | `hash_pwd_2` |
-| Administrator | `admin@cinema.it` | `hash_pwd_admin` |
+| Client | `carla.direnzo@email.it` | `Girasole84` |
+| Client | `yara.messina@email.it` | `Mareblu27` |
+| Administrator | `admin@cinema.it` | `Sala99Admin!` |
 
 These are synthetic accounts. The demo passwords are literal and case-sensitive. The role comes from MySQL after login.
 
