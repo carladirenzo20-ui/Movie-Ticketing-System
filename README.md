@@ -99,7 +99,7 @@ The following checks were run on MySQL 8.0.46 with isolated sample databases.
 
 | Member | Work recorded in the repository |
 | --- | --- |
-| Carla Direnzo | Initial relational schema and sample data. |
+| Carla Direnzo and Yara Messina | Steps 2–4: relational schema from the ER model, synthetic dataset and the five SQL queries; final review of schema, data and queries. |
 | Gabriele Agosta | ER diagram design and revisions. |
 | Alessandro Vertunni | Python application, login, client and administrator menus, and SQL queries. |
 | Simone Prezioso | Booking transaction, concurrency checks, reporting integration and updates for the final ER. |
