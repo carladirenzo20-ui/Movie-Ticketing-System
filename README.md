@@ -1,8 +1,16 @@
 # Movie Ticketing System
 
-A MySQL database and Python command-line application for a cinema. Clients can search screenings, buy tickets, view their purchases and manage payment methods. Administrators can schedule screenings, check available seats and view revenue by movie.
+A cinema ticketing system built with **Python** and **MySQL**.
+
+| Clients | Administrators |
+| --- | --- |
+| Search screenings, buy tickets, view purchase history, and manage payment methods. | Schedule screenings, check available seats, and view revenue by movie. |
+
+[Setup](#setup) · [Database design](#er-model-and-assumptions) · [Analytics](#sql-queries-and-analytics) · [Booking and tests](#booking-transaction) · [Contributions](#group-contributions)
 
 ## Setup
+
+### 1. Install the Python dependency
 
 Use MySQL 8.0.16 or later and Python 3. From the project folder, install MySQL Connector/Python.
 
@@ -11,21 +19,26 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install mysql-connector-python
 ```
 
+### 2. Create and populate the database
+
 Open the MySQL command-line client from the same folder. Adjust the executable path for your installation.
 
 ```powershell
 & 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe' -u root -p --default-character-set=utf8mb4
 ```
 
-At the MySQL prompt, create an empty database, load the schema and sample data, and run the five example queries.
+At the MySQL prompt, create an empty database and load the schema and sample data in order.
 
 ```sql
 CREATE DATABASE cinema_db CHARACTER SET utf8mb4;
 USE cinema_db;
 SOURCE schema.sql;
 SOURCE data.sql;
-SOURCE queries.sql;
 ```
+
+To run the five example queries, enter `SOURCE queries.sql;` at the MySQL prompt.
+
+### 3. Run the application
 
 In PowerShell, set the MySQL credentials and run the app.
 
@@ -36,6 +49,8 @@ $env:MYSQL_PASSWORD = Read-Host 'MySQL password'
 ```
 
 The connection uses `localhost:3306` and `cinema_db` by default. To use a different installation, set `MYSQL_HOST`, `MYSQL_PORT` or `MYSQL_DATABASE`.
+
+### Demo accounts
 
 | Demo role | Email | Password |
 | --- | --- | --- |
@@ -92,14 +107,15 @@ The following checks were run on MySQL 8.0.46 with isolated sample databases.
 | Two tickets requested with one seat left | The app rejected the purchase. |
 | Invalid film, room, language, hours or overlapping screening | The app rejected the screening. |
 | Simulated error before committing a purchase | Rollback removed the inserted purchase and preserved availability. |
-| Two connections competing for the last seat | One confirmed, one was rejected, and the sold total reached 10. |
+| Two connections competing for the last seat | One purchase succeeded and one was rejected. The screening ended with 10 tickets sold, 0 seats available, and exactly two purchase rows, including the original sample purchase. |
 | Revenue by movie | The administrator report matched the sample purchases and included films with zero revenue. |
 
 ## Group contributions
 
-| Member | Work recorded in the repository |
-| --- | --- |
-| Carla Direnzo and Yara Messina | Steps 2–4: relational schema from the ER model, synthetic dataset and the five SQL queries; final review of schema, data and queries. |
-| Gabriele Agosta | ER diagram design and revisions. |
-| Alessandro Vertunni | Python application, login, client and administrator menus, and SQL queries. |
-| Simone Prezioso | Booking transaction, concurrency checks, reporting integration and updates for the final ER. |
+| Group member | Assignment steps | Contribution |
+| --- | --- | --- |
+| Gabriele Agosta | **1** | Designed and revised the conceptual ER diagram for the cinema ticketing system. |
+| Carla Direnzo | **2–4** (shared with Yara) | Translated the ER model into the relational schema, prepared the synthetic dataset, wrote the five SQL queries, and reviewed the final SQL files with Yara. |
+| Yara Messina | **2–4** (shared with Carla) | Worked with Carla on the relational schema, synthetic dataset, five SQL queries, and final review of the schema, data, and queries. |
+| Alessandro Vertunni | **4–5** | Contributed SQL queries and built the Python command-line application, including login and the client and administrator menus. |
+| Simone Prezioso | **1, 6–7** | Revised the ER diagram and aligned the implementation with it, implemented the booking transaction, verified concurrent booking, and integrated the administrator revenue report. |
