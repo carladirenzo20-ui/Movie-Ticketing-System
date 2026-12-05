@@ -1,13 +1,33 @@
 from datetime import datetime
 from mysql.connector import Error
 
+def schedule_screening(db, room_id, movie_id, movie_language, screening_date, screening_time):
+    db.rollback()
+    db.start_transaction(isolation_level="READ COMMITTED")
+    try:
+        with db.cursor(buffered=True) as cursor:
+            # Serialize scheduling requests for the same theater before checking overlaps.
+            cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
+            if cursor.fetchone() is not None:
+                cursor.execute(add_mov_screen_query, {
+                    "ri": room_id, "sd": screening_date, "st": screening_time,
+                    "ml": movie_language, "mi": movie_id,
+                })
+            if cursor.rowcount == 0:
+                db.rollback()
+                return False
+        db.commit()
+        return True
+    except Exception:
+        db.rollback()
+        raise
+
 class Admin:
     def __init__(self, id, connector):
         self.id = id
         self.connector = connector
 
     def add_mov_screen(self):
-        cursor = None
         try:
             room_id = int(input("Room id: "))
             movie_id = int(input("Movie id: "))
@@ -18,22 +38,12 @@ class Admin:
             screening_time = datetime.strptime(
                 input("Time (HH:MM): ").strip(), "%H:%M"
             ).time()
-            self.connector.rollback()
-            self.connector.start_transaction(isolation_level="READ COMMITTED")
-            cursor = self.connector.cursor(buffered=True)
-            # Serialize scheduling requests for the same theater before checking overlaps.
-            cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
-            if cursor.fetchone() is not None:
-                cursor.execute(add_mov_screen_query, {
-                    "ri": room_id, "sd": screening_date, "st": screening_time,
-                    "ml": movie_language, "mi": movie_id,
-                })
-            if cursor.rowcount == 0:
-                self.connector.rollback()
+            if not schedule_screening(
+                self.connector, room_id, movie_id, movie_language, screening_date, screening_time
+            ):
                 print("Screening rejected. Check the movie ID, theater ID, and available language. "
                       "Screenings must fit between 10:00 and 23:59 and cannot overlap in the same theater.")
                 return False
-            self.connector.commit()
             print("Screening added.")
             return True
         except ValueError:
@@ -44,10 +54,6 @@ class Admin:
             self.connector.rollback()
             print("Could not add screening:", err)
             return False
-        finally:
-            if cursor is not None:
-                cursor.close()
-
     def screen_sched(self):
         cursor = None
         try:

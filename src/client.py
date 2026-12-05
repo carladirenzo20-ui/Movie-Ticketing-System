@@ -165,7 +165,7 @@ class Client:
             self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(prev_purch_query, {"i": self.id})
-            rows = cursor.fetchall()
+            rows = [row[:5] for row in cursor.fetchall()]
             display_rows(("Total (EUR)", "Tickets", "Payment type", "Date", "Time"), rows)
             return rows
         except Error as err:
@@ -258,9 +258,11 @@ def client_menu(client):
 
 prev_purch_query = """
 SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, 'Cash') AS payment_type,
-       p.screening_date, p.screening_time
+       p.screening_date, p.screening_time, m.title, p.room_id, p.purchase_id
 FROM Ticket_Purchase p
 LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
+JOIN Schedule s USING (room_id, screening_date, screening_time)
+JOIN Movies m ON m.movie_id = s.movie_id
 WHERE p.client_id = %(i)s
 ORDER BY p.screening_date DESC, p.screening_time DESC
 """
@@ -279,14 +281,18 @@ INSERT INTO Payment_Method (client_id, payment_type, card_number, billing_addres
 VALUES (%s, %s, %s, %s, %s)
 """
 
-def src_mov_screens_query(mov_tit, genre, language, date, time):
-    query = """
+def src_mov_screens_query(mov_tit, genre, language, date, time, *, include_movie_details=False):
+    details = """
+               , m.movie_id, m.running_time, YEAR(m.release_date), m.description,
+                 t.max_capacity, COALESCE(sales.tickets_sold, 0)
+    """ if include_movie_details else ""
+    query = f"""
         SELECT m.title, s.room_id, s.screening_date, s.screening_time, s.movie_language,
                CAST((15 + 5 * t.is_3D + 3 * t.premium_sound) *
                     CASE WHEN s.screening_date > DATE_ADD(m.release_date, INTERVAL 2 YEAR)
                          THEN 0.80 ELSE 1.00 END AS DECIMAL(10,2)) AS ticket_price,
                t.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats,
-               t.is_3D, t.premium_sound
+               t.is_3D, t.premium_sound {details}
         FROM Movies m JOIN Schedule s ON m.movie_id = s.movie_id
         JOIN Theaters t ON s.room_id = t.room_id
         LEFT JOIN Screening_Sales sales

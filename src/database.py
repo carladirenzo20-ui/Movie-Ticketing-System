@@ -37,20 +37,23 @@ WHERE u.email = %(e)s
       = CAST(CONVERT(%(p)s USING utf8mb4) AS BINARY)
 """
 
-def login(db):
+def authenticate(db, email, password):
     cursor = db.cursor(buffered=True)
     try:
-        while True:
-            email = input("Enter your email: ").strip()
-            pw = input("Enter your password: ")
-            cursor.execute(user_id_mail_query, {"e": email, "p": pw})
-            row = cursor.fetchone()
-            db.rollback()
-            if row is None or row[1] is None:
-                print("Wrong email or password, try again.")
-            else:
-                user_id, user_type = row
-                return email, user_id, user_type
+        email = email.strip()
+        cursor.execute(user_id_mail_query, {"e": email, "p": password})
+        row = cursor.fetchone()
+        if row is not None and row[1] is not None:
+            return email, *row
     finally:
         db.rollback()
         cursor.close()
+
+def login(db):
+    while True:
+        email = input("Enter your email: ")
+        password = input("Enter your password: ")
+        account = authenticate(db, email, password)
+        if account is not None:
+            return account
+        print("Wrong email or password, try again.")

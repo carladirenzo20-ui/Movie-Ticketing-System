@@ -1,5 +1,21 @@
 # Movie Ticketing System
 
+**[Open Movie Theater](http://localhost:8501)** once the local server is running.
+
+Open the left sidebar to step through the final presentation. **Live Web App** returns to the booking demo. The presentation tables and analytics show recorded results from the original sample data.
+
+Set up MySQL and the `MYSQL_*` environment variables as described in [Setup](#1-setup).
+From the project folder, install Streamlit and launch the app.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install streamlit
+.\.venv\Scripts\python.exe -m streamlit run src/streamlit_app.py --server.address localhost --server.port 8501
+```
+
+Sign in with a client or administrator account from [Demo accounts](#demo-accounts). Use synthetic payment references with the demo database.
+
+Film posters come from [TMDB](https://www.themoviedb.org/) and [Landmark Theatres](https://www.landmarktheatres.com/movies/27063-amelie-le-fabuleux-destin-damelie-poulain/). The featured banner and artwork for the fictional *The Last Lantern* were generated for this demo.
+
 A cinema ticketing system built with **Python** and **MySQL**.
 
 | Clients | Administrators |
