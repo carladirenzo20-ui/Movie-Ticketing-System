@@ -2,25 +2,6 @@ from datetime import datetime
 from decimal import Decimal
 from mysql.connector import Error
 
-tickets_sold_expression = """
-    CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END
-"""
-
-def ticket_price(screening_date, release_date, is_3d, enhanced_sound):
-    years = screening_date.year - release_date.year
-    anniversary = (release_date.month, release_date.day)
-    if anniversary == (2, 29):
-        anniversary = (2, 28)
-    discounted = (years, screening_date.month, screening_date.day) > (2, *anniversary)
-    base_price = 15 + 5 * is_3d + 3 * enhanced_sound
-    return base_price * Decimal("0.80" if discounted else "1.00")
-
-
-def priced_screening_row(row):
-    price = ticket_price(row[2], row[5], row[7], row[8])
-    return (*row[:5], price, *row[6:])
-
-
 class BookingError(ValueError):
     """A purchase rejected because its details or available capacity are invalid."""
 
@@ -53,9 +34,11 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
         if cursor.fetchone() is None:
             raise BookingError("Screening not found.")
 
-        cursor.execute(f"""
-            SELECT s.screening_date, m.release_date, t.is_3D, t.premium_sound,
-                   {tickets_sold_expression} AS tickets_sold
+        cursor.execute("""
+            SELECT (15 + 5 * t.is_3D + 3 * t.premium_sound) *
+                   CASE WHEN s.screening_date > DATE_ADD(m.release_date, INTERVAL 2 YEAR)
+                        THEN 0.80 ELSE 1.00 END AS ticket_price,
+                   COALESCE(sales.tickets_sold, 0) AS tickets_sold
             FROM Schedule s
             JOIN Theaters t ON t.room_id = s.room_id
             JOIN Movies m ON m.movie_id = s.movie_id
@@ -80,11 +63,7 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
             if cursor.fetchone() is None:
                 raise BookingError("Invalid payment method for this client.")
 
-        price = ticket_price(
-            details["screening_date"], details["release_date"],
-            details["is_3D"], details["premium_sound"],
-        )
-        total = price * quantity
+        total = (details["ticket_price"] * quantity).quantize(Decimal("0.01"))
         cursor.execute("""
             INSERT INTO Ticket_Purchase
                 (tot_amount, ticket_sold, client_id,
@@ -127,10 +106,11 @@ class Client:
                 date = datetime.strptime(date, "%Y-%m-%d").date()
             if time:
                 time = datetime.strptime(time, "%H:%M").time()
+            self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(src_mov_screens_query(title, genre, language, date, time),
-                           {"t": f"%{title}%", "g": genre, "l": language, "sd": date, "st": time})
-            rows = [priced_screening_row(row) for row in cursor.fetchall()]
+                           {"t": title, "g": genre, "l": language, "sd": date, "st": time})
+            rows = cursor.fetchall()
             display_rows(("Movie", "Theater", "Date", "Time", "Language", "Price (EUR)",
                           "Available seats", "3D", "Enhanced sound"), rows)
             return rows
@@ -141,28 +121,27 @@ class Client:
             print("Could not search screenings:", err)
             return []
         finally:
+            self.connector.rollback()
             if cursor is not None:
-                self.connector.rollback()
                 cursor.close()
 
     def buy_tickets(self):
+        cursor = None
         try:
             room_id = int(input("Theater ID: "))
             screening_date = datetime.strptime(input("Date (YYYY-MM-DD): "), "%Y-%m-%d").date()
             screening_time = datetime.strptime(input("Time (HH:MM): "), "%H:%M").time()
             quantity = int(input("Number of tickets: "))
-            try:
-                with self.connector.cursor(buffered=True) as cursor:
-                    cursor.execute(
-                        "SELECT p_method_id, payment_type FROM Payment_Method "
-                        "WHERE client_id = %s ORDER BY p_method_id",
-                        (self.id,),
-                    )
-                    methods = cursor.fetchall()
-            finally:
-                self.connector.rollback()
-            for method_id, payment_type in methods:
+            self.connector.rollback()
+            cursor = self.connector.cursor(buffered=True)
+            cursor.execute(
+                "SELECT p_method_id, payment_type FROM Payment_Method "
+                "WHERE client_id = %s ORDER BY p_method_id",
+                (self.id,),
+            )
+            for method_id, payment_type in cursor.fetchall():
                 print(f"{method_id}: {payment_type}")
+            self.connector.rollback()
             payment_input = input("Payment method ID (Enter for cash): ").strip()
             payment_method_id = int(payment_input) if payment_input else None
             purchase_id, total = book_tickets(
@@ -171,24 +150,30 @@ class Client:
             )
             print(f"Purchase {purchase_id} confirmed: {quantity} ticket(s), EUR {total:.2f}.")
         except ValueError as err:
+            self.connector.rollback()
             print(f"Purchase rejected: {err}")
         except Error as err:
+            self.connector.rollback()
             print(f"Purchase failed: {err}")
+        finally:
+            if cursor is not None:
+                cursor.close()
 
     def prev_purch(self):
         cursor = None
         try:
+            self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(prev_purch_query, {"i": self.id})
-            rows = [row[:5] for row in cursor.fetchall()]
+            rows = cursor.fetchall()
             display_rows(("Total (EUR)", "Tickets", "Payment type", "Date", "Time"), rows)
             return rows
         except Error as err:
             print("Could not load purchase history:", err)
             return []
         finally:
+            self.connector.rollback()
             if cursor is not None:
-                self.connector.rollback()
                 cursor.close()
 
     def pay_met(self):
@@ -205,16 +190,19 @@ class Client:
             return []
         cursor = None
         try:
+            self.connector.rollback()
             cursor = self.connector.cursor(buffered=True)
             if choice == 1:
                 cursor.execute(view_pay_met_query, {"i": self.id})
                 rows = cursor.fetchall()
                 display_rows(("ID", "Payment type", "Card/account", "Billing address", "Expiry"), rows)
+                self.connector.rollback()
                 return rows
             if choice == 2:
                 method_id = int(input("Payment method ID to delete: "))
                 cursor.execute(del_pay_met_query, {"i": self.id, "pmi": method_id})
                 if cursor.rowcount == 0:
+                    self.connector.rollback()
                     print("Payment method not found for this client.")
                     return []
                 self.connector.commit()
@@ -233,17 +221,17 @@ class Client:
                 print(f"Payment method {method_id} added successfully.")
             return []
         except ValueError as err:
+            self.connector.rollback()
             print("Invalid payment details:", err)
             return []
         except Error as err:
+            self.connector.rollback()
             if err.errno == 1451:
                 print("Cannot delete a payment method used by a previous purchase.")
             else:
                 print("Payment operation failed:", err)
             return []
         finally:
-            if self.connector.in_transaction:
-                self.connector.rollback()
             if cursor is not None:
                 cursor.close()
 
@@ -269,13 +257,10 @@ def client_menu(client):
             print("Choose a number from 1 to 5.")
 
 prev_purch_query = """
-SELECT p.tot_amount, p.ticket_sold,
-       CASE WHEN pm.payment_type IS NULL THEN 'Cash' ELSE pm.payment_type END AS payment_type,
-       p.screening_date, p.screening_time, m.title, p.room_id, p.purchase_id
+SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, 'Cash') AS payment_type,
+       p.screening_date, p.screening_time
 FROM Ticket_Purchase p
 LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
-JOIN Schedule s USING (room_id, screening_date, screening_time)
-JOIN Movies m ON m.movie_id = s.movie_id
 WHERE p.client_id = %(i)s
 ORDER BY p.screening_date DESC, p.screening_time DESC
 """
@@ -294,16 +279,14 @@ INSERT INTO Payment_Method (client_id, payment_type, card_number, billing_addres
 VALUES (%s, %s, %s, %s, %s)
 """
 
-def src_mov_screens_query(mov_tit, genre, language, date, time, *, include_movie_details=False):
-    details = f"""
-               , m.movie_id, m.running_time, m.release_date, m.description,
-                 t.max_capacity, {tickets_sold_expression}
-    """ if include_movie_details else ""
-    query = f"""
+def src_mov_screens_query(mov_tit, genre, language, date, time):
+    query = """
         SELECT m.title, s.room_id, s.screening_date, s.screening_time, s.movie_language,
-               m.release_date,
-               t.max_capacity - ({tickets_sold_expression}) AS available_seats,
-               t.is_3D, t.premium_sound {details}
+               CAST((15 + 5 * t.is_3D + 3 * t.premium_sound) *
+                    CASE WHEN s.screening_date > DATE_ADD(m.release_date, INTERVAL 2 YEAR)
+                         THEN 0.80 ELSE 1.00 END AS DECIMAL(10,2)) AS ticket_price,
+               t.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats,
+               t.is_3D, t.premium_sound
         FROM Movies m JOIN Schedule s ON m.movie_id = s.movie_id
         JOIN Theaters t ON s.room_id = t.room_id
         LEFT JOIN Screening_Sales sales
@@ -312,7 +295,7 @@ def src_mov_screens_query(mov_tit, genre, language, date, time, *, include_movie
         WHERE 1 = 1
     """
     if mov_tit:
-        query += " AND m.title LIKE %(t)s"
+        query += " AND m.title LIKE CONCAT('%', %(t)s, '%')"
     if genre:
         query += """
             AND EXISTS (

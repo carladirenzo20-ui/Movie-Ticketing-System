@@ -1,48 +1,5 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from mysql.connector import Error
-
-def schedule_screening(db, room_id, movie_id, movie_language, screening_date, screening_time):
-    if db.in_transaction:
-        db.rollback()
-    db.start_transaction(isolation_level="READ COMMITTED")
-    try:
-        with db.cursor(buffered=True) as cursor:
-            # Serialize scheduling requests for the same theater before checking overlaps.
-            cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
-            if cursor.fetchone() is None:
-                return False
-            cursor.execute("SELECT running_time FROM Movies WHERE movie_id = %s FOR SHARE", (movie_id,))
-            movie = cursor.fetchone()
-            if movie is None:
-                return False
-
-            midnight = datetime.combine(screening_date, datetime.min.time())
-            start = datetime.combine(screening_date, screening_time) - midnight
-            end = start + timedelta(minutes=movie[0])
-            if start < timedelta(hours=10) or end > timedelta(hours=23, minutes=59):
-                return False
-
-            cursor.execute("""
-                SELECT s.screening_time, m.running_time
-                FROM Schedule s
-                JOIN Movies m ON m.movie_id = s.movie_id
-                WHERE s.room_id = %s AND s.screening_date = %s
-            """, (room_id, screening_date))
-            for existing_start, runtime in cursor:
-                if existing_start < end and start < existing_start + timedelta(minutes=runtime):
-                    return False
-
-            cursor.execute(add_mov_screen_query, {
-                "ri": room_id, "sd": screening_date, "st": screening_time,
-                "ml": movie_language, "mi": movie_id,
-            })
-            if cursor.rowcount == 0:
-                return False
-        db.commit()
-        return True
-    finally:
-        if db.in_transaction:
-            db.rollback()
 
 class Admin:
     def __init__(self, id, connector):
@@ -50,6 +7,7 @@ class Admin:
         self.connector = connector
 
     def add_mov_screen(self):
+        cursor = None
         try:
             room_id = int(input("Room id: "))
             movie_id = int(input("Movie id: "))
@@ -60,66 +18,89 @@ class Admin:
             screening_time = datetime.strptime(
                 input("Time (HH:MM): ").strip(), "%H:%M"
             ).time()
-            if not schedule_screening(
-                self.connector, room_id, movie_id, movie_language, screening_date, screening_time
-            ):
+            self.connector.rollback()
+            self.connector.start_transaction(isolation_level="READ COMMITTED")
+            cursor = self.connector.cursor(buffered=True)
+            # Serialize scheduling requests for the same theater before checking overlaps.
+            cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
+            if cursor.fetchone() is not None:
+                cursor.execute(add_mov_screen_query, {
+                    "ri": room_id, "sd": screening_date, "st": screening_time,
+                    "ml": movie_language, "mi": movie_id,
+                })
+            if cursor.rowcount == 0:
+                self.connector.rollback()
                 print("Screening rejected. Check the movie ID, theater ID, and available language. "
                       "Screenings must fit between 10:00 and 23:59 and cannot overlap in the same theater.")
                 return False
+            self.connector.commit()
             print("Screening added.")
             return True
         except ValueError:
+            self.connector.rollback()
             print("Invalid input: use numeric IDs, date YYYY-MM-DD and time HH:MM.")
             return False
         except Error as err:
+            self.connector.rollback()
             print("Could not add screening:", err)
             return False
+        finally:
+            if cursor is not None:
+                cursor.close()
+
     def screen_sched(self):
         cursor = None
         try:
+            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(screen_sched_query)
             rows = cursor.fetchall()
+            self.connector.rollback()
             return rows
         except Error as err:
+            self.connector.rollback()
             print("Could not load screening schedule:", err)
             return []
         finally:
             if cursor is not None:
-                self.connector.rollback()
                 cursor.close()
 
     def remain_cap(self):
         cursor = None
         try:
+            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(remain_cap_query)
             rows = cursor.fetchall()
+            self.connector.rollback()
             return rows
         except Error as err:
+            self.connector.rollback()
             print("Could not load remaining capacity:", err)
             return []
         finally:
             if cursor is not None:
-                self.connector.rollback()
                 cursor.close()
 
     def view_anal(self):
         cursor = None
         try:
+            # End earlier menu reads so the report includes newly committed sales.
+            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(revenue_by_movie_query)
             rows = cursor.fetchall()
+            self.connector.rollback()
             print("Movie | Purchases | Revenue (EUR)")
             for title, purchases, revenue in rows:
                 print(f"{title} | {purchases} | {revenue:.2f}")
             return rows
         except Error as err:
+            self.connector.rollback()
             print("Could not load analytics:", err)
             return []
         finally:
             if cursor is not None:
-                self.connector.rollback()
                 cursor.close()
 
 def admin_menu(admin):
@@ -151,8 +132,7 @@ def admin_menu(admin):
 
 screen_sched_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       s.movie_language,
-       CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END AS tickets_sold
+       s.movie_language, COALESCE(sales.tickets_sold, 0) AS tickets_sold
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
 LEFT JOIN Screening_Sales sales USING (room_id, screening_date, screening_time)
@@ -161,10 +141,8 @@ ORDER BY s.screening_date, s.screening_time, s.room_id;
 
 remain_cap_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       t.max_capacity,
-       CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END AS tickets_sold,
-       CASE WHEN sales.tickets_sold IS NULL THEN t.max_capacity
-            ELSE t.max_capacity - sales.tickets_sold END AS remaining_capacity
+       t.max_capacity, COALESCE(sales.tickets_sold, 0) AS tickets_sold,
+       t.max_capacity - COALESCE(sales.tickets_sold, 0) AS remaining_capacity
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
 JOIN Theaters t ON t.room_id = s.room_id
@@ -176,7 +154,7 @@ ORDER BY s.screening_date, s.screening_time, s.room_id;
 
 revenue_by_movie_query = """
 SELECT M.title, COUNT(P.purchase_id) AS purchases,
-       SUM(CASE WHEN P.tot_amount IS NULL THEN 0 ELSE P.tot_amount END) AS revenue
+       COALESCE(SUM(P.tot_amount), 0) AS revenue
 FROM Movies M
 LEFT JOIN Schedule S ON M.movie_id = S.movie_id
 LEFT JOIN Ticket_Purchase P
@@ -194,4 +172,18 @@ FROM Movies m
 JOIN Movie_Languages ml ON ml.movie_id = m.movie_id AND ml.available_language = %(ml)s
 JOIN Theaters t ON t.room_id = %(ri)s
 WHERE m.movie_id = %(mi)s
+  AND TIME(%(st)s) >= '10:00:00'
+  AND TIMESTAMP(%(sd)s, %(st)s) + INTERVAL m.running_time MINUTE
+        <= TIMESTAMP(%(sd)s, '23:59:00')
+  AND NOT EXISTS (
+      SELECT 1
+      FROM Schedule s
+      JOIN Movies existing_movie ON existing_movie.movie_id = s.movie_id
+      WHERE s.room_id = t.room_id
+        AND s.screening_date = %(sd)s
+        AND TIMESTAMP(s.screening_date, s.screening_time)
+            < TIMESTAMP(%(sd)s, %(st)s) + INTERVAL m.running_time MINUTE
+        AND TIMESTAMP(s.screening_date, s.screening_time)
+            + INTERVAL existing_movie.running_time MINUTE > TIMESTAMP(%(sd)s, %(st)s)
+  )
 """
