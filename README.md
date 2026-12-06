@@ -117,5 +117,5 @@ The following checks were run on MySQL 8.0.46 with isolated sample databases.
 | Gabriele Agosta | **1** | Designed and revised the conceptual ER diagram for the cinema ticketing system. |
 | Carla Direnzo | **2–4** (shared with Yara) | Translated the ER model into the relational schema, prepared the synthetic dataset, wrote the five SQL queries, and reviewed the final SQL files with Yara. |
 | Yara Messina | **2–4** (shared with Carla) | Worked with Carla on the relational schema, synthetic dataset, five SQL queries, and final review of the schema, data, and queries. |
-| Alessandro Vertunni | **4–5** | Contributed SQL queries and built the Python command-line application, including login and the client and administrator menus. |
+| Alessandro Vertunni | **5** | Contributed SQL queries and built the Python command-line application, including login and the client and administrator menus. |
 | Simone Prezioso | **6–7** | Implemented the booking transaction, verified concurrent booking, and integrated the administrator revenue report. |
