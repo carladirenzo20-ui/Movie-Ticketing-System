@@ -22,7 +22,7 @@ INSERT INTO Administrator (user_id) VALUES (99);
 -- 4) Payment Methods
 INSERT INTO Payment_Method (p_method_id, client_id, payment_type, card_number, billing_address, expiring_date) VALUES
 (1, 1, 'Credit Card', '4532-XXXX-XXXX-1111', 'Via Roma 10, Roma', '2028-12-31'),
-(2, 1, 'PayPal', 'carla.paypal@email.it', 'Via Roma 10, Roma', '2029-01-31'),
+(2, 1, 'Credit Card', '4532-XXXX-XXXX-2345', 'Via Roma 10, Roma', '2029-01-31'),
 (3, 2, 'Credit Card', '5412-XXXX-XXXX-2222', 'Corso Italia 22, Milano', '2027-06-30'),
 (4, 3, 'Apple Pay', '3782-XXXX-XXXX-3333', 'Via Etnea 45, Catania', '2029-01-31'),
 (5, 4, 'Credit Card', '4000-XXXX-XXXX-4444', 'Via Toledo 12, Napoli', '2026-11-30'),

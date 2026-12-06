@@ -104,6 +104,7 @@ CREATE TABLE Ticket_Purchase (
     room_id INT NOT NULL,
     screening_date DATE NOT NULL,
     screening_time TIME NOT NULL,
+    -- NULL represents a cash payment and is displayed as 'Cash' in purchase history.
     p_method_id INT NULL,
     FOREIGN KEY (client_id) REFERENCES Client(user_id) ON DELETE RESTRICT,
     FOREIGN KEY (room_id, screening_date, screening_time) REFERENCES Schedule(room_id, screening_date, screening_time) ON DELETE RESTRICT,
