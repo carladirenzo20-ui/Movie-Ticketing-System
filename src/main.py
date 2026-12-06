@@ -15,10 +15,8 @@ def main():
         elif user_type == "admin":
             admin_menu(Admin(user_id, db))
     except Error as err:
-        db.rollback()
         print("Database operation failed:", err)
     except (EOFError, KeyboardInterrupt):
-        db.rollback()
         print("\nGoodbye.")
     finally:
         db.close()
