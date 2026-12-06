@@ -12,7 +12,8 @@ ORDER BY S.screening_date ASC, S.screening_time ASC;
 -- EXECUTE passes the sample client ID to the ? placeholder.
 SET @client_id = 1;
 PREPARE purchase_history FROM
-    'SELECT p.tot_amount, p.ticket_sold, COALESCE(pm.payment_type, ''Cash'') AS payment_type,
+    'SELECT p.tot_amount, p.ticket_sold,
+            CASE WHEN pm.payment_type IS NULL THEN ''Cash'' ELSE pm.payment_type END AS payment_type,
             p.screening_date, p.screening_time
      FROM Ticket_Purchase p LEFT JOIN Payment_Method pm ON pm.p_method_id = p.p_method_id
      WHERE p.client_id = ?
@@ -23,7 +24,7 @@ DEALLOCATE PREPARE purchase_history;
 -- QUERY 3: Revenue by movie, including movies with no purchases.
 -- The administrator analytic executes this three-table aggregate query.
 SELECT M.title, COUNT(P.purchase_id) AS purchases,
-       COALESCE(SUM(P.tot_amount), 0) AS revenue
+       SUM(CASE WHEN P.tot_amount IS NULL THEN 0 ELSE P.tot_amount END) AS revenue
 FROM Movies M
 LEFT JOIN Schedule S ON M.movie_id = S.movie_id
 LEFT JOIN Ticket_Purchase P
@@ -35,7 +36,8 @@ ORDER BY revenue DESC;
 
 -- QUERY 4: Remaining seats from a chosen date.
 SELECT M.title, S.screening_date, S.screening_time, T.room_id, T.max_capacity,
-       T.max_capacity - COALESCE(sales.tickets_sold, 0) AS available_seats
+       CASE WHEN sales.tickets_sold IS NULL THEN T.max_capacity
+            ELSE T.max_capacity - sales.tickets_sold END AS available_seats
 FROM Schedule S
 JOIN Movies M ON S.movie_id = M.movie_id
 JOIN Theaters T ON S.room_id = T.room_id

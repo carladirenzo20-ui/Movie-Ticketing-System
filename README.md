@@ -28,7 +28,7 @@ A cinema ticketing system built with **Python** and **MySQL**.
 
 ## 1. Setup
 
-### 1. Install the Python dependency
+### 1.1 Install the Python dependency
 
 Use MySQL 8.0.16 or later and Python 3. From the project folder, install MySQL Connector/Python.
 
@@ -37,7 +37,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install mysql-connector-python
 ```
 
-### 2. Create and populate the database
+### 1.2 Create and populate the database
 
 Open the MySQL command-line client from the same folder. Adjust the executable path for your installation.
 
@@ -56,7 +56,7 @@ SOURCE data.sql;
 
 To run the five example queries, enter `SOURCE queries.sql;` at the MySQL prompt.
 
-### 3. Run the application
+### 1.3 Run the application
 
 In PowerShell, set the MySQL credentials and run the app.
 

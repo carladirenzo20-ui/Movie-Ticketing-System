@@ -2,25 +2,26 @@ from datetime import datetime
 from mysql.connector import Error
 
 def schedule_screening(db, room_id, movie_id, movie_language, screening_date, screening_time):
-    db.rollback()
+    if db.in_transaction:
+        db.rollback()
     db.start_transaction(isolation_level="READ COMMITTED")
     try:
         with db.cursor(buffered=True) as cursor:
             # Serialize scheduling requests for the same theater before checking overlaps.
             cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
-            if cursor.fetchone() is not None:
-                cursor.execute(add_mov_screen_query, {
-                    "ri": room_id, "sd": screening_date, "st": screening_time,
-                    "ml": movie_language, "mi": movie_id,
-                })
+            if cursor.fetchone() is None:
+                return False
+            cursor.execute(add_mov_screen_query, {
+                "ri": room_id, "sd": screening_date, "st": screening_time,
+                "ml": movie_language, "mi": movie_id,
+            })
             if cursor.rowcount == 0:
-                db.rollback()
                 return False
         db.commit()
         return True
-    except Exception:
-        db.rollback()
-        raise
+    finally:
+        if db.in_transaction:
+            db.rollback()
 
 class Admin:
     def __init__(self, id, connector):
@@ -47,66 +48,57 @@ class Admin:
             print("Screening added.")
             return True
         except ValueError:
-            self.connector.rollback()
             print("Invalid input: use numeric IDs, date YYYY-MM-DD and time HH:MM.")
             return False
         except Error as err:
-            self.connector.rollback()
             print("Could not add screening:", err)
             return False
     def screen_sched(self):
         cursor = None
         try:
-            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(screen_sched_query)
             rows = cursor.fetchall()
-            self.connector.rollback()
             return rows
         except Error as err:
-            self.connector.rollback()
             print("Could not load screening schedule:", err)
             return []
         finally:
             if cursor is not None:
+                self.connector.rollback()
                 cursor.close()
 
     def remain_cap(self):
         cursor = None
         try:
-            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(remain_cap_query)
             rows = cursor.fetchall()
-            self.connector.rollback()
             return rows
         except Error as err:
-            self.connector.rollback()
             print("Could not load remaining capacity:", err)
             return []
         finally:
             if cursor is not None:
+                self.connector.rollback()
                 cursor.close()
 
     def view_anal(self):
         cursor = None
         try:
-            # End earlier menu reads so the report includes newly committed sales.
-            self.connector.rollback()
             cursor = self.connector.cursor()
             cursor.execute(revenue_by_movie_query)
             rows = cursor.fetchall()
-            self.connector.rollback()
             print("Movie | Purchases | Revenue (EUR)")
             for title, purchases, revenue in rows:
                 print(f"{title} | {purchases} | {revenue:.2f}")
             return rows
         except Error as err:
-            self.connector.rollback()
             print("Could not load analytics:", err)
             return []
         finally:
             if cursor is not None:
+                self.connector.rollback()
                 cursor.close()
 
 def admin_menu(admin):
@@ -138,7 +130,8 @@ def admin_menu(admin):
 
 screen_sched_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       s.movie_language, COALESCE(sales.tickets_sold, 0) AS tickets_sold
+       s.movie_language,
+       CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END AS tickets_sold
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
 LEFT JOIN Screening_Sales sales USING (room_id, screening_date, screening_time)
@@ -147,8 +140,10 @@ ORDER BY s.screening_date, s.screening_time, s.room_id;
 
 remain_cap_query = """
 SELECT m.title, s.room_id, s.screening_date, s.screening_time,
-       t.max_capacity, COALESCE(sales.tickets_sold, 0) AS tickets_sold,
-       t.max_capacity - COALESCE(sales.tickets_sold, 0) AS remaining_capacity
+       t.max_capacity,
+       CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END AS tickets_sold,
+       CASE WHEN sales.tickets_sold IS NULL THEN t.max_capacity
+            ELSE t.max_capacity - sales.tickets_sold END AS remaining_capacity
 FROM Schedule s
 JOIN Movies m ON m.movie_id = s.movie_id
 JOIN Theaters t ON t.room_id = s.room_id
@@ -160,7 +155,7 @@ ORDER BY s.screening_date, s.screening_time, s.room_id;
 
 revenue_by_movie_query = """
 SELECT M.title, COUNT(P.purchase_id) AS purchases,
-       COALESCE(SUM(P.tot_amount), 0) AS revenue
+       SUM(CASE WHEN P.tot_amount IS NULL THEN 0 ELSE P.tot_amount END) AS revenue
 FROM Movies M
 LEFT JOIN Schedule S ON M.movie_id = S.movie_id
 LEFT JOIN Ticket_Purchase P

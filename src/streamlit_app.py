@@ -51,10 +51,14 @@ class Screening(NamedTuple):
     enhanced_sound: bool
     movie_id: int
     runtime: int
-    year: int
+    release_date: date
     description: str | None
     capacity: int
     sold: int
+
+    @property
+    def year(self):
+        return self.release_date.year
 
     @property
     def key(self):
@@ -99,7 +103,7 @@ def write_rows(db, query, params):
 
 def screenings(db, title=None, genre=None, language=None, day=None, starts=None):
     query = src_mov_screens_query(title, genre, language, day, starts, include_movie_details=True)
-    params = {"t": title, "g": genre, "l": language, "sd": day, "st": starts}
+    params = {"t": f"%{title}%", "g": genre, "l": language, "sd": day, "st": starts}
     return [Screening(*row) for row in fetch_rows(db, query, params)]
 
 
