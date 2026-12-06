@@ -2,14 +2,24 @@ from datetime import datetime
 from decimal import Decimal
 from mysql.connector import Error
 
-ticket_price_expression = """
-    ROUND((15 + 5 * t.is_3D + 3 * t.premium_sound) *
-          CASE WHEN s.screening_date > m.release_date + INTERVAL 2 YEAR
-               THEN 0.80 ELSE 1.00 END, 2)
-"""
 tickets_sold_expression = """
     CASE WHEN sales.tickets_sold IS NULL THEN 0 ELSE sales.tickets_sold END
 """
+
+def ticket_price(screening_date, release_date, is_3d, enhanced_sound):
+    years = screening_date.year - release_date.year
+    anniversary = (release_date.month, release_date.day)
+    if anniversary == (2, 29):
+        anniversary = (2, 28)
+    discounted = (years, screening_date.month, screening_date.day) > (2, *anniversary)
+    base_price = 15 + 5 * is_3d + 3 * enhanced_sound
+    return base_price * Decimal("0.80" if discounted else "1.00")
+
+
+def priced_screening_row(row):
+    price = ticket_price(row[2], row[5], row[7], row[8])
+    return (*row[:5], price, *row[6:])
+
 
 class BookingError(ValueError):
     """A purchase rejected because its details or available capacity are invalid."""
@@ -44,7 +54,7 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
             raise BookingError("Screening not found.")
 
         cursor.execute(f"""
-            SELECT {ticket_price_expression} AS ticket_price,
+            SELECT s.screening_date, m.release_date, t.is_3D, t.premium_sound,
                    {tickets_sold_expression} AS tickets_sold
             FROM Schedule s
             JOIN Theaters t ON t.room_id = s.room_id
@@ -70,7 +80,11 @@ def book_tickets(db, client_id, room_id, screening_date, screening_time,
             if cursor.fetchone() is None:
                 raise BookingError("Invalid payment method for this client.")
 
-        total = (details["ticket_price"] * quantity).quantize(Decimal("0.01"))
+        price = ticket_price(
+            details["screening_date"], details["release_date"],
+            details["is_3D"], details["premium_sound"],
+        )
+        total = price * quantity
         cursor.execute("""
             INSERT INTO Ticket_Purchase
                 (tot_amount, ticket_sold, client_id,
@@ -116,7 +130,7 @@ class Client:
             cursor = self.connector.cursor(buffered=True)
             cursor.execute(src_mov_screens_query(title, genre, language, date, time),
                            {"t": f"%{title}%", "g": genre, "l": language, "sd": date, "st": time})
-            rows = cursor.fetchall()
+            rows = [priced_screening_row(row) for row in cursor.fetchall()]
             display_rows(("Movie", "Theater", "Date", "Time", "Language", "Price (EUR)",
                           "Available seats", "3D", "Enhanced sound"), rows)
             return rows
@@ -287,7 +301,7 @@ def src_mov_screens_query(mov_tit, genre, language, date, time, *, include_movie
     """ if include_movie_details else ""
     query = f"""
         SELECT m.title, s.room_id, s.screening_date, s.screening_time, s.movie_language,
-               {ticket_price_expression} AS ticket_price,
+               m.release_date,
                t.max_capacity - ({tickets_sold_expression}) AS available_seats,
                t.is_3D, t.premium_sound {details}
         FROM Movies m JOIN Schedule s ON m.movie_id = s.movie_id

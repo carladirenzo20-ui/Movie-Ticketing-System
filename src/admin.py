@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from mysql.connector import Error
 
 def schedule_screening(db, room_id, movie_id, movie_language, screening_date, screening_time):
@@ -11,6 +11,27 @@ def schedule_screening(db, room_id, movie_id, movie_language, screening_date, sc
             cursor.execute("SELECT room_id FROM Theaters WHERE room_id = %s FOR UPDATE", (room_id,))
             if cursor.fetchone() is None:
                 return False
+            cursor.execute("SELECT running_time FROM Movies WHERE movie_id = %s FOR SHARE", (movie_id,))
+            movie = cursor.fetchone()
+            if movie is None:
+                return False
+
+            midnight = datetime.combine(screening_date, datetime.min.time())
+            start = datetime.combine(screening_date, screening_time) - midnight
+            end = start + timedelta(minutes=movie[0])
+            if start < timedelta(hours=10) or end > timedelta(hours=23, minutes=59):
+                return False
+
+            cursor.execute("""
+                SELECT s.screening_time, m.running_time
+                FROM Schedule s
+                JOIN Movies m ON m.movie_id = s.movie_id
+                WHERE s.room_id = %s AND s.screening_date = %s
+            """, (room_id, screening_date))
+            for existing_start, runtime in cursor:
+                if existing_start < end and start < existing_start + timedelta(minutes=runtime):
+                    return False
+
             cursor.execute(add_mov_screen_query, {
                 "ri": room_id, "sd": screening_date, "st": screening_time,
                 "ml": movie_language, "mi": movie_id,
@@ -173,18 +194,4 @@ FROM Movies m
 JOIN Movie_Languages ml ON ml.movie_id = m.movie_id AND ml.available_language = %(ml)s
 JOIN Theaters t ON t.room_id = %(ri)s
 WHERE m.movie_id = %(mi)s
-  AND TIME(%(st)s) >= '10:00:00'
-  AND TIMESTAMP(%(sd)s, %(st)s) + INTERVAL m.running_time MINUTE
-        <= TIMESTAMP(%(sd)s, '23:59:00')
-  AND NOT EXISTS (
-      SELECT 1
-      FROM Schedule s
-      JOIN Movies existing_movie ON existing_movie.movie_id = s.movie_id
-      WHERE s.room_id = t.room_id
-        AND s.screening_date = %(sd)s
-        AND TIMESTAMP(s.screening_date, s.screening_time)
-            < TIMESTAMP(%(sd)s, %(st)s) + INTERVAL m.running_time MINUTE
-        AND TIMESTAMP(s.screening_date, s.screening_time)
-            + INTERVAL existing_movie.running_time MINUTE > TIMESTAMP(%(sd)s, %(st)s)
-  )
 """

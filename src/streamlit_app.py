@@ -18,6 +18,7 @@ from client import (
     book_tickets,
     del_pay_met_query,
     prev_purch_query,
+    priced_screening_row,
     src_mov_screens_query,
     view_pay_met_query,
 )
@@ -104,7 +105,7 @@ def write_rows(db, query, params):
 def screenings(db, title=None, genre=None, language=None, day=None, starts=None):
     query = src_mov_screens_query(title, genre, language, day, starts, include_movie_details=True)
     params = {"t": f"%{title}%", "g": genre, "l": language, "sd": day, "st": starts}
-    return [Screening(*row) for row in fetch_rows(db, query, params)]
+    return [Screening(*priced_screening_row(row)) for row in fetch_rows(db, query, params)]
 
 
 def genres_by_movie(db):
